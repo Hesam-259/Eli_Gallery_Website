@@ -40,8 +40,19 @@ class LoyaltyService
      */
     private function balanceForAccount(LoyaltyAccount $account, bool $isTest = false): int
     {
-        return (int) LoyaltyTransaction::where('loyalty_account_id', $account->id)
-            ->where('is_test', $isTest)
+        $query = LoyaltyTransaction::where('loyalty_account_id', $account->id)
+            ->where('is_test', $isTest);
+
+        if (DB::transactionLevel() > 0) {
+            // Locking read: under MySQL REPEATABLE READ a plain SELECT after
+            // waiting on the account lock can still see a stale snapshot.
+            return (int) $query->lockForUpdate()->get(['type', 'points'])
+                ->sum(fn ($row) => in_array($row->type, ['redeem', 'expire'], true)
+                    ? -(int) $row->points
+                    : (int) $row->points);
+        }
+
+        return (int) $query
             ->selectRaw("COALESCE(SUM(CASE WHEN type IN ('redeem','expire') THEN -points ELSE points END), 0) as bal")
             ->value('bal');
     }
