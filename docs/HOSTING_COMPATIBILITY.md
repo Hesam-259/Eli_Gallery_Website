@@ -19,9 +19,10 @@
 | Redis | معمولا نیست | **لازم نیست** (کش/نشست/صف روی database) |
 | Node.js / npm | معمولا نیست | **لازم نیست** (فایل‌های build همراه بسته‌اند) |
 | Composer / SSH | ممکن است نباشد | **لازم نیست** (`vendor` همراه بسته است) |
-| Cron Job | در DirectAdmin موجود | **لازم** برای `eli:expire` |
+| Cron Job | در DirectAdmin موجود | **لازم** برای `schedule:run` (صف/بازیابی کمپین/لغو سفارش‌های منقضی) |
 | SSL | Let's Encrypt رایگان | **اکیدا توصیه‌شده** (برای کوکی امن و پرداخت واقعی در آینده) |
 | `symlink()` | در برخی هاست‌ها محدود است | **لازم نیست** (`storage:link` استفاده نمی‌شود) |
+| `flock()` | در هاست اشتراکی معمول فعال است | **لازم برای قفل Worker صف**؛ دستور `eli:queue-work` از آن استفاده می‌کند و در صورت نبود آن، خطای قابل‌فهم می‌دهد |
 | `proc_open` / `exec` | فعال یا غیرفعال | **در کد استفاده نمی‌شود** |
 | WebSocket / Node server | ندارد | **استفاده نمی‌شود** (Livewire با HTTP کار می‌کند) |
 
@@ -36,12 +37,21 @@
 
 ## محدودیت‌های واقعی
 
-1. **حجم بسته:** `vendor/` حدود چند ده مگابایت است؛ در سهمیه هاست معمول (۱GB+) جا می‌شود.
-2. **اجرای همزمان Cron:** `withoutOverlapping` در scheduled command استفاده شده اما در کرون مستقیم `eli:expire` بهتر است از `flock` استفاده شود (`flock -n /tmp/eli-expire.lock php artisan eli:expire`) تا اجراهای همزمان رخ ندهد.
-3. **ایمیل:** با `MAIL_MAILER=log` هیچ ایمیلی واقعی ارسال نمی‌شود. در نسخه ۱.۰.۰ ارسال ایمیل برای مشتریان پیاده‌سازی نشده و فقط اطلاع‌رسانی داخلی/پیامک (در صورت تنظیم) استفاده می‌شود.
-4. **پرداخت واقعی:** فعال نیست؛ فقط درگاه آزمایشی درون‌سایتی.
-5. **صف:** Job پس‌زمینه‌ای وجود ندارد؛ اگر در آینده اضافه شد پیکربندی worker با کرون لازم است.
+1. **حجم بسته:** `vendor/` و `public/build` حدود چند ده مگابایت است؛ در سهمیه هاست معمول (۱GB+) جا می‌شود.
+2. **CRC/صف روی هاست اشتراکی:** `QUEUE_CONNECTION=database` است و Job واقعی `ProcessCampaignRecipients` به جدول `jobs` می‌رود. هاست باید بتواند Cron هر دقیقه اجرا کند. بدون Cron، Job در جدول `jobs` می‌ماند و کمپین در وضعیت `queued` باقی می‌ماند. راه‌حل واقعی، خط Cron زیر است:
+   ```cron
+   * * * * * /usr/local/bin/php /home/USER/eli-gallery/artisan schedule:run >> /home/USER/eli-gallery/storage/logs/cron.log 2>&1
+   ```
+   Scheduler دستور `eli:queue-work` را با `flock` روی `storage/framework/queue-worker.lock` اجرا می‌کند تا دو Worker هم‌زمان نشوند. اگر می‌خواهید مستقیم صدا بزنید:
+   ```cron
+   * * * * * flock -n /home/USER/eli-gallery/storage/framework/queue-cron.lock /usr/local/bin/php /home/USER/eli-gallery/artisan eli:queue-work >> /home/USER/eli-gallery/storage/logs/queue.log 2>&1
+   ```
+3. **زمان اجرای Worker:** هر Batch حداکثر ۱۰ گیرنده است و هر پیامک Timeout 10 ثانیه‌ای دارد؛ Job با `timeout=120` و `retry_after=180` پیکربندی شده است. اگر میزبان اجازه اجرای دستور طولانی‌تر از مثلا ۶۰ ثانیه را نمی‌دهد، باید مقدار `CHUNK` در `ProcessCampaignRecipients` کمتر شود یا Worker با `--max-jobs` محدود شود. (این محدودیت روی هاست واقعی تست نشده است.)
+4. **ایمیل:** با `MAIL_MAILER=log` هیچ ایمیلی واقعا ارسال نمی‌شود و کمپین ایمیلی با وضعیت `logged` صادقانه ثبت می‌شود.
+5. **پرداخت واقعی:** فعال نیست؛ فقط درگاه آزمایشی درون‌سایتی.
+6. **پیامک واقعی:** در این نسخه هیچ Provider واقعی تست/فعال نشده است. در production درایور `log/array` کنترل‌شده رد می‌شود؛ برای ارسال واقعی باید `kavenegar` یا `farazsms` با API Key معتبر تنظیم شود. نتیجه `uncertain` هرگز به‌صورت خودکار دوباره ارسال نمی‌شود.
+7. **MariaDB:** کد و Workflow روی MySQL 8 تست شده‌اند؛ MariaDB 10.4+ به‌صورت واقعی در CI تست نشده است (اگرچه Migration از `Schema` builder سازگار استفاده می‌کند).
 
 ## نتیجه‌گیری
 
-پروژه با هاست اشتراکی DirectAdmin (از جمله SpaceIran که DirectAdmin دارد) سازگار است به شرط PHP 8.3+، MySQL، افزونه‌های ذکرشده، دسترسی نوشتن به `.env` و `storage` و امکان تنظیم Cron. **این سازگاری از روی تحلیل کد و پیکربندی است؛ روی یک هاست واقعی SpaceIran اجرا و تست نشده است.**
+پروژه با هاست اشتراکی DirectAdmin (از جمله SpaceIran که DirectAdmin دارد) سازگار است به شرط PHP 8.3+، MySQL، افزونه‌های ذکرشده، دسترسی نوشتن به `.env` و `storage` و امکان تنظیم Cron هر دقیقه. **این سازگاری از روی تحلیل کد و تست‌های CI است؛ روی یک هاست واقعی SpaceIran اجرا و تست نشده است.**

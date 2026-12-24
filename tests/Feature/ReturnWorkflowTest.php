@@ -4,8 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\GiftCard;
 use App\Models\GiftCardTransaction;
-use App\Models\LoyaltyAccount;
-use App\Models\LoyaltyTransaction;
 use App\Models\Order;
 use App\Models\OrderRefund;
 use App\Models\Product;
@@ -14,7 +12,6 @@ use App\Models\ShippingMethod;
 use App\Models\StockReservation;
 use App\Models\User;
 use App\Services\CartService;
-use App\Services\LoyaltyService;
 use App\Services\OrderService;
 use App\Services\PaymentService;
 use App\Services\SettingsService;
@@ -51,7 +48,7 @@ class ReturnWorkflowTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user);
 
         $order->update(['is_test_transaction' => false]);
         $attempt = app(PaymentService::class)->start($order->fresh());
@@ -83,7 +80,7 @@ class ReturnWorkflowTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user);
         $attempt = app(PaymentService::class)->start($order);
         app(PaymentService::class)->simulate($attempt, 'success');
         $order->refresh();
@@ -213,18 +210,13 @@ class ReturnWorkflowTest extends TestCase
         $this->assertNull($order->fresh()->delivered_at);
     }
 
-    public function test_completed_return_restores_stock_gift_card_and_loyalty_exactly_once(): void
+    public function test_completed_return_restores_stock_and_gift_card_exactly_once(): void
     {
         $user = $this->customer();
-        app(LoyaltyService::class)->adjust($user, 500, 'هدیه تست');
         [$order, , $variant] = $this->realOrder($user, 'delivered');
         $stockAfterPayment = (int) $variant->fresh()->stock_quantity;
         $qty = (int) StockReservation::where('order_id', $order->id)->value('quantity');
 
-        // Real redeemed loyalty points on this order.
-        $loyalty = app(LoyaltyService::class);
-        $loyalty->redeem($user, 100, 100000, $order->id, false);
-        $order->update(['loyalty_points_redeemed' => 100, 'loyalty_discount' => 50000]);
         // Real gift-card usage on this order.
         $gift = GiftCard::create(['code' => 'GIFT-RET-1', 'initial_balance' => 200000, 'balance' => 150000, 'is_active' => true]);
         GiftCardTransaction::create(['gift_card_id' => $gift->id, 'order_id' => $order->id, 'user_id' => $user->id, 'amount' => -50000, 'type' => 'redeem', 'is_test' => false, 'created_at' => now()]);
@@ -236,33 +228,25 @@ class ReturnWorkflowTest extends TestCase
         $orders->approveReturn($return, 1);
         $this->assertSame($stockAfterPayment, (int) $variant->fresh()->stock_quantity, 'Stock must not be restocked before physical receipt');
 
-        $earned = (int) $order->fresh()->loyalty_points_earned;
-        $this->assertGreaterThan(0, $earned);
         $orders->completeReturn($return->fresh(), 1);
         $this->assertSame('completed', $return->fresh()->status);
         $this->assertSame('refunded', $order->fresh()->status);
         $this->assertSame('refunded', $order->fresh()->payment_status);
         $this->assertSame($stockAfterPayment + $qty, (int) $variant->fresh()->stock_quantity);
         $this->assertSame(200000, (int) $gift->fresh()->balance);
-        $this->assertSame(500, $loyalty->realBalance($user)); // 500 + earned - 100 + 100 refunded - earned reversed
-        $this->assertSame(0, (int) LoyaltyAccount::where('user_id', $user->id)->value('lifetime_points'));
         $this->assertSame(1, GiftCardTransaction::where('order_id', $order->id)->where('type', 'refund')->count());
-        $this->assertSame(1, LoyaltyTransaction::where('idempotency_key', 'redeem-refund:order:'.$order->id)->count());
-        $this->assertSame(1, LoyaltyTransaction::where('idempotency_key', 'earn-reversal:order:'.$order->id)->count());
 
         // Repeating completion is fully idempotent.
         $orders->completeReturn($return->fresh(), 1);
         $orders->processRefund($order->fresh(), 'admin', 1, 'تکرار');
         $this->assertSame($stockAfterPayment + $qty, (int) $variant->fresh()->stock_quantity);
         $this->assertSame(200000, (int) $gift->fresh()->balance);
-        $this->assertSame(500, $loyalty->realBalance($user));
         $this->assertSame(1, OrderRefund::where('order_id', $order->id)->where('type', 'real_payment')->count());
     }
 
     public function test_test_order_return_never_changes_real_inventory_or_balances(): void
     {
         $user = $this->customer();
-        app(LoyaltyService::class)->adjust($user, 500, 'هدیه تست');
         [$order, $product, $variant, $stockBefore] = $this->makeOrder($user);
         $soldBefore = (int) $product->fresh()->sold_count;
         $this->assertTrue((bool) $order->fresh()->is_test_transaction);
@@ -277,9 +261,7 @@ class ReturnWorkflowTest extends TestCase
         $this->assertSame('refunded', $order->fresh()->payment_status);
         $this->assertSame($stockBefore, (int) $variant->fresh()->stock_quantity);
         $this->assertSame($soldBefore, (int) $product->fresh()->sold_count);
-        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
         $this->assertSame(1, OrderRefund::where('order_id', $order->id)->where('type', 'test')->count());
         $this->assertSame(0, OrderRefund::where('order_id', $order->id)->where('type', 'real_payment')->count());
-        $this->assertSame(0, LoyaltyTransaction::where('order_id', $order->id)->where('type', 'reversal')->where('is_test', false)->count());
     }
 }

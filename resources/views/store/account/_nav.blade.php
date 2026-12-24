@@ -5,7 +5,6 @@
         ['account.profile', 'user', 'پروفایل'],
         ['account.addresses', 'pin', 'نشانی‌ها'],
         ['account.wishlist', 'heart', 'علاقه‌مندی‌ها'],
-        ['account.loyalty', 'gift', 'باشگاه مشتریان'],
         ['account.support', 'chat', 'پشتیبانی'],
         ['account.notifications', 'mail', 'اعلان‌ها'],
         ['account.security', 'shield', 'امنیت حساب'],

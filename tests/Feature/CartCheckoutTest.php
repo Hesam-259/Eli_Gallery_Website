@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Coupon;
 use App\Models\CouponUsage;
+use App\Models\GiftCard;
+use App\Models\GiftCardTransaction;
 use App\Models\Order;
 use App\Models\OrderEvent;
 use App\Models\PaymentAttempt;
@@ -11,9 +13,9 @@ use App\Models\Product;
 use App\Models\ShippingMethod;
 use App\Models\User;
 use App\Services\CartService;
-use App\Services\LoyaltyService;
 use App\Services\OrderService;
 use App\Services\PaymentService;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -87,7 +89,7 @@ class CartCheckoutTest extends TestCase
         $cart->add($product->id, $variant->id, 2);
         $cartModel = $cart->cart();
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cartModel, ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user, 0);
+        $order = app(OrderService::class)->placeOrder($cartModel, ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user);
 
         $this->assertSame('awaiting_payment', $order->status);
         $this->assertSame('unpaid', $order->payment_status);
@@ -113,9 +115,8 @@ class CartCheckoutTest extends TestCase
         $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
         $this->assertSame(1, Order::where('id', $order->id)->count());
 
-        // Loyalty points earned from a test order are NOT part of the real balance.
-        $loyalty = app(LoyaltyService::class);
-        $this->assertSame(0, $loyalty->realBalance($user->fresh()));
+        // New orders have no loyalty fields and the schema has no loyalty tables.
+        $this->assertFalse(Schema::hasTable('loyalty_transactions'));
     }
 
     public function test_failed_payment_keeps_order_awaiting_and_expired_cancels_with_restock(): void
@@ -126,7 +127,7 @@ class CartCheckoutTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user);
         $attempt = app(PaymentService::class)->start($order);
 
         $this->assertSame('failed', app(PaymentService::class)->simulate($attempt, 'failed')['status']);
@@ -140,23 +141,26 @@ class CartCheckoutTest extends TestCase
         $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
     }
 
-    public function test_cancelled_unpaid_order_preserves_real_points_and_coupon_quota(): void
+    public function test_cancelled_unpaid_order_preserves_coupon_quota_and_gift_card(): void
     {
         $user = $this->customer();
-        app(LoyaltyService::class)->adjust($user, 500, 'هدیه تست', null, null, false);
         [$product, $variant] = $this->firstVariantProduct();
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $cart->applyCoupon('WELCOME10');
+        $gift = GiftCard::create(['code' => 'GIFT-CANCEL-1', 'initial_balance' => 100000, 'balance' => 100000, 'is_active' => true]);
+        $cart->applyGiftCard($gift->code);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user, 100);
-        $this->assertSame(100, $order->loyalty_points_redeemed);
-        // Sandbox policy: test redemption never subtracts from the real points balance.
-        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user);
+        $this->assertSame(100000, (int) $order->gift_card_amount);
+        $this->assertSame(100000, (int) $gift->fresh()->balance, 'Test order never consumes real gift card balance');
+        $this->assertSame(1, GiftCardTransaction::where('order_id', $order->id)->where('is_test', true)->where('type', 'redeem')->count());
+        $this->assertSame(0, GiftCardTransaction::where('order_id', $order->id)->where('is_test', false)->count());
 
         app(OrderService::class)->cancelUnpaidOrder($order, 'تست لغو');
-        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
         $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertSame(100000, (int) $gift->fresh()->balance);
+        $this->assertSame(0, GiftCardTransaction::where('order_id', $order->id)->where('type', 'refund')->count());
         $coupon = Coupon::where('code', 'WELCOME10')->first();
         $this->assertSame(0, (int) $coupon->fresh()->used_count);
         $this->assertSame(0, (int) CouponUsage::where('order_id', $order->id)->where('is_test', false)->count());
@@ -173,7 +177,7 @@ class CartCheckoutTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user);
         $attempt = app(PaymentService::class)->start($order);
 
         $this->get('/payment/test/'.$attempt->reference)->assertOk()->assertSee('آزمایشی');

@@ -50,4 +50,15 @@ PHPUnit: ۱۱۷ تست موفق، ۲ skip، ۷۸۸ assertion. Playwright: ۸ ت�
 - `php scripts/scan_cdn_assets.php` / `npm run guard:cdn`: اسکن Blade/CSS/JS/manifest/sw و خروج ۱ در صورت وجود منبع اجرایی خارجی.
 - `php artisan test` در SQLite و MySQL 8؛ تست‌های هم‌زمانی MySQL با پردازه‌های مستقل (`ConcurrencyMysqlTest`) شامل overlap کامل Job کمپین و رقابت انقضا/برگشت.
 - Playwright: `tests/e2e/04-local-assets.spec.ts` با بلاک کامل درخواست‌های غیرهم‌مبدأ، ۵ viewport، سه پوسته، مسیرهای مشتری/مدیر، بررسی فونت/تصویر/کنسول/سرریز و تست PWA/آفلاین.
-- upgrade v1.0.1 در CI MySQL با رکوردهای نمونه loyalty و بررسی backfill.
+- Upgrade از v1.0.2 به v1.0.3 در CI MySQL با رکوردهای نمونه loyalty/referral، بررسی حذف کامل ساختار و حفظ داده‌های غیرمرتبط (نام کاربر، مبلغ و اقلام سفارش، تنظیمات دیگر).
+
+
+## v1.0.3 — تست‌های جدید و CI
+
+- `tests/Feature/LoyaltyRemovalMigrationTest.php`: پیش‌خوانی read-only، Upgrade از دیتابیس v1.0.2 با داده‌های Loyalty (reversal صفر، lot منقضی، بدهی، Referral)، حذف کامل جدول/ستون/Index/Setting، حفظ کاربر/سفارش/پرداخت/محصول/نظر/موجودی و مبالغ تاریخی، Rollback/Re-migrate و Retry پس از اجرای ناقص.
+- `tests/Feature/OtpServiceTest.php`: Cooldown، مصرف یک‌باره، انقضا، سقف ۵ تلاش، کد قدیمی پس از ارسال مجدد، پیام کنترل‌شده در Production و نتیجه uncertain، رد شدن تست‌کد در production، عدم ثبت بدنه OTP در لاگ.
+- `tests/Feature/SmsProviderTest.php`: طبقه‌بندی سه‌حالته Kavenegar/FarazSMS با `Http::fake` (accepted/rejected/uncertain، Timeout، JSON/HTTP نامعتبر، نبود API Key) و غیرفعال بودن log/array در production.
+- `tests/Feature/CampaignQueueTest.php`: Dispatch واقعی به جدول `jobs`، اجرای واقعی `queue:work`، پردازش بیش از یک Batch، Worker Crash/Stale Lease، دستور `eli:campaign-recover`، قفل `flock` دستور `eli:queue-work`، عدم ارسال مجدد SMS با نتیجه uncertain، Job تکراری و تغییر نکردن وضعیت نهایی.
+- `tests/Feature/ReturnsAuditTest.php`: Audit فقط‌خواندنی مرجوعی‌های approved/completed ناسازگار با وضعیت سفارش/پرداخت و عدم تغییر داده.
+- `tests/Feature/ConcurrencyMysqlTest.php`: تست‌های چندپردازه‌ای MySQL برای OTP (عبور نکردن از max_attempts، مصرف یک‌باره کد صحیح، ساخت فقط یک کد با دو درخواست هم‌زمان بدون رکورد موجود)، تکمیل هم‌زمان مرجوعی توسط دو مدیر (Refund/رویداد یک‌بار) و Claim هم‌زمان گیرندگان کمپین.
+- Playwright: مسیرهای اصلی مشتری/مدیر در پنج Viewport، سه Theme و با بلاک درخواست‌های غیرهم‌مبدأ؛ `docs/TESTING` قدیمی همچنان به‌عنوان تاریخچه حفظ شده است.

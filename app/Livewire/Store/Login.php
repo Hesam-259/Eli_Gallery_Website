@@ -2,8 +2,6 @@
 
 namespace App\Livewire\Store;
 
-use App\Models\CustomerProfile;
-use App\Models\Referral;
 use App\Models\User;
 use App\Services\CartService;
 use App\Services\OtpService;
@@ -52,10 +50,8 @@ class Login extends Component
 
         $mobile = $result['mobile'];
         $user = User::where('mobile', $mobile)->first();
-        $isNew = false;
         if (! $user) {
             $user = User::create(['mobile' => $mobile, 'mobile_verified_at' => now(), 'is_active' => true]);
-            $isNew = true;
         }
         if (! $user->is_active) {
             $this->addError('code', 'حساب شما غیرفعال شده است. با پشتیبانی تماس بگیرید.');
@@ -70,17 +66,7 @@ class Login extends Component
         }
 
         $user->forceFill(['mobile_verified_at' => $user->mobile_verified_at ?? now()])->save();
-        $profile = $user->ensureProfile();
-
-        // Referral handling: only for new accounts, never self-referral.
-        if ($isNew && ($refCode = session('ref_code'))) {
-            $referrer = CustomerProfile::where('referral_code', $refCode)->where('user_id', '!=', $user->id)->first();
-            if ($referrer && ! Referral::where('referee_id', $user->id)->exists()) {
-                Referral::create(['referrer_id' => $referrer->user_id, 'referee_id' => $user->id, 'code' => $refCode, 'status' => 'pending']);
-                $profile->update(['referred_by' => $referrer->user_id]);
-            }
-            session()->forget('ref_code');
-        }
+        $user->ensureProfile();
 
         Auth::login($user);
         session()->regenerate();

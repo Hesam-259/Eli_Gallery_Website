@@ -38,8 +38,8 @@ class Order extends Model
 
     protected $fillable = [
         'order_number', 'user_id', 'status', 'payment_status', 'subtotal', 'discount_total', 'shipping_cost',
-        'loyalty_discount', 'gift_card_amount', 'total', 'coupon_code', 'loyalty_points_redeemed',
-        'loyalty_points_earned', 'shipping_method_id', 'shipping_method_name', 'shipping_eta', 'tracking_code',
+        'gift_card_amount', 'total', 'coupon_code',
+        'shipping_method_id', 'shipping_method_name', 'shipping_eta', 'tracking_code',
         'shipping_note', 'address_snapshot', 'customer_note', 'admin_note', 'is_test_transaction', 'paid_at',
         'shipped_at', 'delivered_at', 'cancelled_at',
     ];
@@ -50,7 +50,7 @@ class Order extends Model
             'address_snapshot' => 'array', 'is_test_transaction' => 'boolean', 'paid_at' => 'datetime',
             'shipped_at' => 'datetime', 'delivered_at' => 'datetime', 'cancelled_at' => 'datetime',
             'subtotal' => 'integer', 'discount_total' => 'integer', 'shipping_cost' => 'integer',
-            'loyalty_discount' => 'integer', 'gift_card_amount' => 'integer', 'total' => 'integer',
+            'gift_card_amount' => 'integer', 'total' => 'integer',
         ];
     }
 

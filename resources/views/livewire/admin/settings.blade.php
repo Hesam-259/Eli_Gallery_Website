@@ -45,20 +45,13 @@
             </section>
 
             <section class="panel space-y-4">
-                <h2 class="font-semibold">باشگاه مشتریان و بازاریابی</h2>
-                <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" wire:model="form.loyalty_enabled"> باشگاه مشتریان فعال باشد</label>
+                <h2 class="font-semibold">تنظیمات فروشگاه و مرجوعی</h2>
                 <div class="grid grid-cols-2 gap-3">
-                    <div><label class="label" for="l1">هر چند تومان خرید = ۱ امتیاز</label><input id="l1" type="number" class="input ltr-num" wire:model="form.loyalty_points_per_toman"></div>
-                    <div><label class="label" for="l2">ارزش هر امتیاز (تومان)</label><input id="l2" type="number" class="input ltr-num" wire:model="form.loyalty_point_value_toman"></div>
-                    <div><label class="label" for="l3">حداقل امتیاز قابل استفاده</label><input id="l3" type="number" class="input ltr-num" wire:model="form.loyalty_min_redeem_points"></div>
-                    <div><label class="label" for="l4">انقضای امتیاز (روز — ۰ یعنی بدون انقضا)</label><input id="l4" type="number" class="input ltr-num" wire:model="form.loyalty_points_expiry_days"></div>
-                    <div><label class="label" for="l5">پاداش معرف (امتیاز)</label><input id="l5" type="number" class="input ltr-num" wire:model="form.referral_reward_points"></div>
-                    <div><label class="label" for="l6">هدیه عضو جدید (امتیاز)</label><input id="l6" type="number" class="input ltr-num" wire:model="form.referral_referee_points"></div>
                     <div><label class="label" for="l7">مهلت ویرایش نظر (روز)</label><input id="l7" type="number" class="input ltr-num" wire:model="form.review_edit_days"></div>
                     <div><label class="label" for="l8">آستانه هشدار موجودی</label><input id="l8" type="number" class="input ltr-num" wire:model="form.low_stock_threshold"></div>
                     <div><label class="label" for="l9">مهلت مرجوعی پس از تحویل (روز — ۰ یعنی غیرفعال)</label><input id="l9" type="number" class="input ltr-num" wire:model="form.return_window_days">@error('form.return_window_days')<p class="error-text">{{ $message }}</p>@enderror</div>
                 </div>
-                @foreach (['loyalty_points_per_toman', 'loyalty_point_value_toman', 'referral_reward_points'] as $field) @error('form.'.$field)<p class="error-text">{{ $message }}</p>@enderror @endforeach
+                @foreach (['review_edit_days', 'low_stock_threshold', 'return_window_days'] as $field) @error('form.'.$field)<p class="error-text">{{ $message }}</p>@enderror @endforeach
             </section>
         </div>
 

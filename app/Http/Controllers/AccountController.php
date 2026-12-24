@@ -2,14 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\LoyaltyTier;
 use App\Models\Order;
 use App\Models\RecentlyViewed;
-use App\Models\Referral;
 use App\Models\ReturnRequest;
 use App\Models\UserNotification;
 use App\Services\CartService;
-use App\Services\LoyaltyService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,23 +16,20 @@ use Illuminate\Validation\ValidationException;
 
 class AccountController extends Controller
 {
-    public function dashboard(Request $request, LoyaltyService $loyalty)
+    public function dashboard(Request $request)
     {
         $user = $request->user();
-        $user->load('profile', 'loyaltyAccount');
+        $user->load('profile');
         $orders = $user->orders()->latest()->limit(5)->get();
         $stats = [
             'orders' => $user->orders()->count(),
             'active' => $user->orders()->whereNotIn('status', ['delivered', 'cancelled', 'refunded'])->count(),
-            'points' => $loyalty->realBalance($user),
             'wishlist' => $user->wishlist()->count(),
         ];
-        $account = $loyalty->accountFor($user);
-        $tier = $loyalty->tierFor($account);
         $unread = UserNotification::where('user_id', $user->id)->whereNull('read_at')->count();
         $recent = RecentlyViewed::where('session_key', session()->getId())->with('product.images')->latest('viewed_at')->limit(4)->get()->pluck('product')->filter();
 
-        return view('store.account.dashboard', compact('user', 'orders', 'stats', 'account', 'tier', 'unread', 'recent'));
+        return view('store.account.dashboard', compact('user', 'orders', 'stats', 'unread', 'recent'));
     }
 
     public function orders(Request $request)
@@ -68,8 +62,6 @@ class AccountController extends Controller
                 if ($windowDays <= 0) {
                     throw ValidationException::withMessages(['reason' => 'امکان ثبت درخواست مرجوعی برای این فروشگاه فعال نیست.']);
                 }
-                // Store policy: return requests are only accepted after delivery,
-                // within the configured window counted from delivered_at.
                 if ($locked->status !== 'delivered' || ! $locked->delivered_at) {
                     throw ValidationException::withMessages(['reason' => 'درخواست مرجوعی فقط پس از تحویل سفارش ممکن است.']);
                 }
@@ -83,8 +75,6 @@ class AccountController extends Controller
                 if ($locked->returnRequests()->whereIn('status', ['pending', 'approved'])->exists()) {
                     throw ValidationException::withMessages(['reason' => 'برای این سفارش قبلا درخواست مرجوعی فعال ثبت شده است.']);
                 }
-                // active_lock=1 + unique(order_id, active_lock) prevents two
-                // concurrent requests from both passing the check above.
                 ReturnRequest::create([
                     'order_id' => $locked->id,
                     'user_id' => $request->user()->id,
@@ -110,8 +100,7 @@ class AccountController extends Controller
 
     /**
      * Only the known unique active-return conflict is a customer validation
-     * error. Unrelated database errors must propagate (and be logged) instead
-     * of being misreported as a duplicate request.
+     * error. Unrelated database errors must propagate and be logged.
      */
     private function isDuplicateActiveReturn(QueryException $e): bool
     {
@@ -123,20 +112,6 @@ class AccountController extends Controller
 
         return str_contains($message, 'return_requests_order_id_active_lock_unique')
             || str_contains($message, 'return_requests.order_id, return_requests.active_lock');
-    }
-
-    public function loyalty(Request $request, LoyaltyService $loyalty)
-    {
-        $user = $request->user();
-        $account = $loyalty->accountFor($user);
-        $tier = $loyalty->tierFor($account);
-        $transactions = $account->transactions()->limit(50)->get();
-        $tiers = LoyaltyTier::where('is_active', true)->orderBy('min_points')->get();
-        $balance = $loyalty->realBalance($user);
-        $debt = $loyalty->debt($user);
-        $referrals = Referral::where('referrer_id', $user->id)->with('referee')->latest()->get();
-
-        return view('store.account.loyalty', compact('account', 'tier', 'transactions', 'tiers', 'balance', 'debt', 'referrals'));
     }
 
     public function notifications(Request $request)
@@ -169,7 +144,7 @@ class AccountController extends Controller
             DB::table('sessions')->where('user_id', $request->user()->id)->where('id', '!=', $request->session()->getId())->delete();
         }
 
-        return back()->with('status', 'سایر نشست‌های فعال شما بسته شدند.');
+        return back()->with('status', 'سایر نشست‌های فعال شما بسته شد.');
     }
 
     public function logout(Request $request, CartService $carts)

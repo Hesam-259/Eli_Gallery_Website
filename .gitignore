@@ -48,3 +48,4 @@ id_ed25519*
 /playwright-report
 /test-results
 /playwright/.cache
+storage/framework/*.lock

@@ -72,7 +72,6 @@
     <div class="totals">
         <div><span>جمع اقلام</span><span>{{ number_format($order->subtotal) }} تومان</span></div>
         @if ($order->discount_total > 0)<div><span>تخفیف</span><span>− {{ number_format($order->discount_total) }}</span></div>@endif
-        @if ($order->loyalty_discount > 0)<div><span>امتیاز استفاده‌شده</span><span>− {{ number_format($order->loyalty_discount) }}</span></div>@endif
         @if ($order->gift_card_amount > 0)<div><span>کارت هدیه</span><span>− {{ number_format($order->gift_card_amount) }}</span></div>@endif
         <div><span>هزینه ارسال</span><span>{{ number_format($order->shipping_cost) }}</span></div>
         <div class="grand"><span>مبلغ کل</span><span>{{ number_format($order->total) }} تومان</span></div>

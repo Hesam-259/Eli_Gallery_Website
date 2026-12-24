@@ -6,6 +6,9 @@ use App\Models\LoginEvent;
 use App\Models\OtpCode;
 use App\Models\User;
 use App\Support\Persian;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -15,6 +18,10 @@ class OtpService
 
     /**
      * Create and send an OTP. Returns [ok, message].
+     *
+     * Creation, cooldown and invalidation are serialized per mobile+purpose,
+     * inside a transaction. This also covers the case where no OTP row exists
+     * yet, because a data row lock alone cannot lock a missing row.
      *
      * @return array{ok:bool, message:string, expires_at:?string}
      */
@@ -26,9 +33,35 @@ class OtpService
         }
 
         $cfg = config('eli.otp');
-
         $mobileKey = 'otp-mobile:'.$normalized;
         $ipKey = 'otp-ip:'.($ip ?: 'none');
+
+        $key = 'eli:otp-request:'.sha1($normalized.'|'.$purpose);
+        $driver = DB::connection()->getDriverName();
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            $got = DB::selectOne('SELECT GET_LOCK(?, 5) AS acquired', [$key]);
+            if ((int) ($got->acquired ?? 0) !== 1) {
+                return ['ok' => false, 'message' => 'درخواست هم‌زمان دیگری در حال انجام است. لطفا چند ثانیه دیگر تلاش کنید.', 'expires_at' => null];
+            }
+            try {
+                return $this->createAndSend($normalized, $purpose, $ip, $cfg, $mobileKey, $ipKey);
+            } finally {
+                DB::select('SELECT RELEASE_LOCK(?)', [$key]);
+            }
+        }
+
+        try {
+            return Cache::lock('otp-request:'.$normalized.':'.$purpose, 30)->block(5, fn () => $this->createAndSend($normalized, $purpose, $ip, $cfg, $mobileKey, $ipKey));
+        } catch (LockTimeoutException) {
+            return ['ok' => false, 'message' => 'درخواست هم‌زمان دیگری در حال انجام است. لطفا چند ثانیه دیگر تلاش کنید.', 'expires_at' => null];
+        }
+    }
+
+    /**
+     * Runs while the per-mobile+purpose lock is held.
+     */
+    private function createAndSend(string $normalized, string $purpose, ?string $ip, array $cfg, string $mobileKey, string $ipKey): array
+    {
         if (RateLimiter::tooManyAttempts($mobileKey, (int) $cfg['max_per_mobile_per_hour'], 3600)) {
             return ['ok' => false, 'message' => 'تعداد درخواست‌های این شماره زیاد است. لطفا بعدا تلاش کنید.', 'expires_at' => null];
         }
@@ -36,33 +69,50 @@ class OtpService
             return ['ok' => false, 'message' => 'تعداد درخواست‌ها از این شبکه زیاد است. لطفا بعدا تلاش کنید.', 'expires_at' => null];
         }
 
-        $last = OtpCode::where('mobile', $normalized)->where('purpose', $purpose)->latest('id')->first();
-        if ($last && $last->created_at && $last->created_at->diffInSeconds(now(), true) < (int) $cfg['resend_cooldown']) {
-            $wait = (int) $cfg['resend_cooldown'] - (int) $last->created_at->diffInSeconds(now(), true);
+        $code = $this->generateCode();
+        $record = DB::transaction(function () use ($normalized, $purpose, $ip, $cfg, $code) {
+            $last = OtpCode::where('mobile', $normalized)->where('purpose', $purpose)
+                ->latest('id')->lockForUpdate()->first();
+            if ($last && $last->created_at && $last->created_at->diffInSeconds(now(), true) < (int) $cfg['resend_cooldown']) {
+                return null;
+            }
+
+            OtpCode::where('mobile', $normalized)->where('purpose', $purpose)
+                ->whereNull('used_at')->update(['used_at' => now()]);
+
+            return OtpCode::create([
+                'mobile' => $normalized,
+                'purpose' => $purpose,
+                'code_hash' => Hash::make($code),
+                'ip' => $ip,
+                'expires_at' => now()->addSeconds((int) $cfg['ttl_seconds']),
+                'created_at' => now(),
+            ]);
+        });
+
+        if (! $record) {
+            $last = OtpCode::where('mobile', $normalized)->where('purpose', $purpose)->latest('id')->first();
+            $wait = $last?->created_at ? max(1, (int) $cfg['resend_cooldown'] - (int) $last->created_at->diffInSeconds(now(), true)) : 1;
 
             return ['ok' => false, 'message' => 'لطفا '.$wait.' ثانیه دیگر دوباره تلاش کنید.', 'expires_at' => null];
         }
-
-        // Invalidate earlier codes of this purpose
-        OtpCode::where('mobile', $normalized)->where('purpose', $purpose)->whereNull('used_at')->update(['used_at' => now()]);
-
-        $code = $this->generateCode();
-        $record = OtpCode::create([
-            'mobile' => $normalized,
-            'purpose' => $purpose,
-            'code_hash' => Hash::make($code),
-            'ip' => $ip,
-            'expires_at' => now()->addSeconds((int) $cfg['ttl_seconds']),
-            'created_at' => now(),
-        ]);
 
         RateLimiter::hit($mobileKey, 3600);
         RateLimiter::hit($ipKey, 3600);
 
         $message = 'کد ورود شما به الی گالری: '.$code.' (معتبر برای '.ceil($cfg['ttl_seconds'] / 60).' دقیقه)';
-        $sent = $this->sms->driver()->send($normalized, $message);
+        try {
+            $result = $this->sms->driver()->send($normalized, $message);
+        } catch (\Throwable) {
+            $result = Sms\SmsResult::uncertain('SMS transport exception');
+        }
 
-        if (! $sent) {
+        if ($result->isUncertain()) {
+            return ['ok' => false, 'message' => 'وضعیت ارسال پیامک نامشخص است. لطفا چند لحظه بعد دوباره تلاش کنید.', 'expires_at' => null];
+        }
+        if (! $result->isAccepted()) {
+            $record->update(['used_at' => now()]);
+
             return ['ok' => false, 'message' => 'ارسال پیامک در حال حاضر ممکن نیست. لطفا بعدا تلاش کنید.', 'expires_at' => null];
         }
 
@@ -84,36 +134,42 @@ class OtpService
         // Controlled test driver: only outside production and only when explicitly configured.
         $testCode = config('eli.otp.test_code');
         if (! app()->environment('production') && $testCode && hash_equals((string) $testCode, $code)) {
-            OtpCode::where('mobile', $normalized)->where('purpose', $purpose)->whereNull('used_at')->update(['used_at' => now()]);
+            DB::transaction(function () use ($normalized, $purpose) {
+                OtpCode::where('mobile', $normalized)->where('purpose', $purpose)
+                    ->whereNull('used_at')->update(['used_at' => now()]);
+            });
 
             return ['ok' => true, 'message' => 'تایید شد (حالت آزمایشی).', 'mobile' => $normalized];
         }
 
-        $record = OtpCode::where('mobile', $normalized)
-            ->where('purpose', $purpose)
-            ->whereNull('used_at')
-            ->latest('id')
-            ->first();
+        return DB::transaction(function () use ($normalized, $purpose, $code) {
+            $record = OtpCode::where('mobile', $normalized)
+                ->where('purpose', $purpose)
+                ->whereNull('used_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
 
-        if (! $record) {
-            return ['ok' => false, 'message' => 'کدی یافت نشد. لطفا کد جدید دریافت کنید.'];
-        }
-        if ($record->expires_at->isPast()) {
-            return ['ok' => false, 'message' => 'کد منقضی شده است. لطفا کد جدید دریافت کنید.'];
-        }
-        if ($record->attempts >= (int) config('eli.otp.max_attempts')) {
-            return ['ok' => false, 'message' => 'تعداد تلاش‌ها بیش از حد مجاز است. لطفا کد جدید دریافت کنید.'];
-        }
+            if (! $record) {
+                return ['ok' => false, 'message' => 'کدی یافت نشد. لطفا کد جدید دریافت کنید.'];
+            }
+            if ($record->expires_at->isPast()) {
+                return ['ok' => false, 'message' => 'کد منقضی شده است. لطفا کد جدید دریافت کنید.'];
+            }
+            if ($record->attempts >= (int) config('eli.otp.max_attempts')) {
+                return ['ok' => false, 'message' => 'تعداد تلاش‌ها بیش از حد مجاز است. لطفا کد جدید دریافت کنید.'];
+            }
 
-        if (! Hash::check($code, $record->code_hash)) {
-            $record->increment('attempts');
+            if (! Hash::check($code, $record->code_hash)) {
+                $record->increment('attempts');
 
-            return ['ok' => false, 'message' => 'کد وارد شده درست نیست.'];
-        }
+                return ['ok' => false, 'message' => 'کد وارد شده درست نیست.'];
+            }
 
-        $record->update(['used_at' => now()]);
+            $record->update(['used_at' => now()]);
 
-        return ['ok' => true, 'message' => 'تایید شد.', 'mobile' => $normalized];
+            return ['ok' => true, 'message' => 'تایید شد.', 'mobile' => $normalized];
+        });
     }
 
     private function generateCode(): string

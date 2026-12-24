@@ -23,6 +23,11 @@ $files = $migrator->getMigrationFiles([database_path('migrations')]);
 
 $migrations = [];
 foreach ($files as $file) {
+    // v1.0.3 loyalty removal is a forward-only cleanup applied on upgrades;
+    // fresh schemas below are generated with the loyalty structures omitted.
+    if (str_contains($file, '2026_12_27_000500_remove_loyalty.php')) {
+        continue;
+    }
     $migrations[] = require $file;
 }
 
@@ -53,6 +58,19 @@ foreach ($queries as $q) {
         continue;
     }
     $line = rtrim($sql, ';');
+    $trimmed = ltrim($line);
+    if (preg_match('/^create table `(loyalty_|referrals)/i', $trimmed)) {
+        continue;
+    }
+    if (preg_match('/^(alter table|create index)/i', $trimmed) && preg_match('/loyalty_|referral_|referrals/', $line)) {
+        continue;
+    }
+    if (preg_match('/^create table `(orders|customer_profiles)`/i', $trimmed)) {
+        $line = preg_replace('/, `(?:loyalty_[a-z_]+|referral_code|referred_by)` [^,]+(?=,|\))/', '', $line);
+    }
+    if (preg_match('/loyalty_|referral_|referrals/', $line)) {
+        continue;
+    }
     if (stripos(ltrim($line), 'create table') === 0 && stripos($line, 'ENGINE=') === false) {
         $line .= ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     }

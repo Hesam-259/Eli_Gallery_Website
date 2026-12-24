@@ -11,7 +11,6 @@ use App\Models\Category;
 use App\Models\Collection;
 use App\Models\Coupon;
 use App\Models\GiftCard;
-use App\Models\LoyaltyAccount;
 use App\Models\Post;
 use App\Models\PostCategory;
 use App\Models\Product;
@@ -129,12 +128,11 @@ class DemoSeeder extends Seeder
             'name' => 'مشتری آزمایشی', 'email' => 'customer@eli.test', 'password' => Hash::make(Str::random(32)),
             'is_admin' => false, 'is_active' => true, 'mobile_verified_at' => now(),
         ]);
-        $customer->profile()->updateOrCreate([], ['first_name' => 'مشتری', 'last_name' => 'آزمایشی', 'referral_code' => 'ELI-TEST1']);
+        $customer->profile()->updateOrCreate([], ['first_name' => 'مشتری', 'last_name' => 'آزمایشی']);
         Address::updateOrCreate(['user_id' => $customer->id, 'title' => 'خانه'], [
             'receiver_name' => 'مشتری آزمایشی', 'receiver_mobile' => '09120000000', 'province' => 'تهران', 'city' => 'تهران',
             'postal_code' => '1234567890', 'address' => 'خیابان نمونه، کوچه نمونه، پلاک ۱', 'plate' => '1', 'unit' => '2', 'is_default' => true,
         ]);
-        LoyaltyAccount::firstOrCreate(['user_id' => $customer->id], ['points_balance' => 0, 'lifetime_points' => 0, 'tier_slug' => 'standard']);
 
         // Demo admin (test data) — replace with the installer-created account in production.
         $super = Role::where('slug', 'super-admin')->first();

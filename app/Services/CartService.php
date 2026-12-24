@@ -20,7 +20,6 @@ class CartService
     public function __construct(
         private DiscountService $discounts,
         private ShippingService $shipping,
-        private LoyaltyService $loyalty,
     ) {}
 
     public function sessionKey(): string
@@ -354,8 +353,9 @@ class CartService
 
     /**
      * Recalculate the cart totals on the server. Never trust client prices.
+     * Formula: total = subtotal - coupon/automatic discount + shipping - gift card.
      */
-    public function totals(?ShippingMethod $method = null, int $redeemPoints = 0): array
+    public function totals(?ShippingMethod $method = null): array
     {
         $cart = $this->cart(false);
         if (! $cart) {
@@ -391,24 +391,10 @@ class CartService
         }
 
         $shipping = 0;
-        if ($method && $method->is_active && $method->availableForProvince($user?->addresses()->value('province'))) {
-            // Shipping cost is only used for previews; OrderService recalculates under lock.
-            $shipping = $this->shipping->cost($method, $subtotal, $quantity);
-        } elseif ($method) {
+        if ($method) {
             $shipping = $this->shipping->cost($method, $subtotal, $quantity);
         }
-        $beforeLoyalty = max(0, $subtotal - $discount + $shipping);
-
-        $loyaltyPoints = 0;
-        $loyaltyDiscount = 0;
-        if ($redeemPoints > 0 && $user) {
-            $loyalty = $this->loyalty->maxRedeemable($user, $beforeLoyalty);
-            $loyaltyPoints = min($redeemPoints, $loyalty['points']);
-            $loyaltyDiscount = $loyaltyPoints * (int) setting('loyalty_point_value_toman', 500);
-            $loyaltyDiscount = min($loyaltyDiscount, $beforeLoyalty);
-        }
-
-        $afterLoyalty = max(0, $beforeLoyalty - $loyaltyDiscount);
+        $beforeGift = max(0, $subtotal - $discount + $shipping);
 
         $giftAmount = 0;
         $giftCard = null;
@@ -417,13 +403,13 @@ class CartService
             $gift = GiftCard::where('code', $cart->gift_card_code)->first();
             if ($gift && $gift->isValid() && (! $gift->issued_to_user_id || ! $user || (int) $gift->issued_to_user_id === (int) $user->id)) {
                 $giftCard = $gift;
-                $giftAmount = min($gift->balance, $afterLoyalty);
+                $giftAmount = min($gift->balance, $beforeGift);
             } else {
                 $giftError = 'کارت هدیه معتبر نیست.';
             }
         }
 
-        $total = max(0, $afterLoyalty - $giftAmount);
+        $total = max(0, $beforeGift - $giftAmount);
 
         return [
             'has_items' => true,
@@ -437,13 +423,9 @@ class CartService
             'coupon_error' => $couponError,
             'discount' => $discount,
             'shipping' => $shipping,
-            'loyalty_points' => $loyaltyPoints,
-            'loyalty_discount' => $loyaltyDiscount,
             'gift_card' => $giftCard,
             'gift_card_amount' => $giftAmount,
             'gift_card_error' => $giftError,
-            'before_loyalty' => $beforeLoyalty,
-            'after_loyalty' => $afterLoyalty,
             'total' => $total,
         ];
     }
@@ -453,8 +435,7 @@ class CartService
         return [
             'has_items' => false, 'cart' => null, 'items' => collect(), 'issues' => [], 'quantity' => 0, 'subtotal' => 0,
             'coupon' => null, 'coupon_code' => null, 'coupon_error' => null, 'discount' => 0, 'shipping' => 0,
-            'loyalty_points' => 0, 'loyalty_discount' => 0, 'gift_card' => null, 'gift_card_amount' => 0,
-            'gift_card_error' => null, 'before_loyalty' => 0, 'after_loyalty' => 0, 'total' => 0,
+            'gift_card' => null, 'gift_card_amount' => 0, 'gift_card_error' => null, 'total' => 0,
         ];
     }
 }

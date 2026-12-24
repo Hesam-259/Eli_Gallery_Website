@@ -25,7 +25,6 @@ class OrderService
         private DiscountService $discounts,
         private ShippingService $shipping,
         private InventoryService $inventory,
-        private LoyaltyService $loyalty,
     ) {}
 
     /**
@@ -33,9 +32,9 @@ class OrderService
      *
      * @throws ValidationException
      */
-    public function placeOrder(Cart $cart, array $addressSnapshot, ShippingMethod $method, User $user, int $redeemPoints = 0, ?string $customerNote = null): Order
+    public function placeOrder(Cart $cart, array $addressSnapshot, ShippingMethod $method, User $user, ?string $customerNote = null): Order
     {
-        return DB::transaction(function () use ($cart, $addressSnapshot, $method, $user, $redeemPoints, $customerNote) {
+        return DB::transaction(function () use ($cart, $addressSnapshot, $method, $user, $customerNote) {
             $cart = Cart::whereKey($cart->id)->lockForUpdate()->first();
             if (! $cart || $cart->status !== 'active' || (int) $cart->user_id !== (int) $user->id) {
                 throw ValidationException::withMessages(['cart' => 'سبد خرید شما معتبر نیست. لطفا صفحه را تازه کنید.']);
@@ -125,31 +124,20 @@ class OrderService
                 }
             }
 
-            $beforeLoyalty = max(0, $subtotal - $discount + $shippingCost);
-
-            $loyaltyDiscount = 0;
-            $loyaltyPoints = 0;
-            if ($redeemPoints > 0) {
-                $max = $this->loyalty->maxRedeemable($user, $beforeLoyalty);
-                $loyaltyPoints = min($redeemPoints, $max['points']);
-                if ($loyaltyPoints > 0) {
-                    $loyaltyDiscount = min($loyaltyPoints * (int) setting('loyalty_point_value_toman', 500), $beforeLoyalty);
-                }
-            }
-            $afterLoyalty = max(0, $beforeLoyalty - $loyaltyDiscount);
+            $beforeGift = max(0, $subtotal - $discount + $shippingCost);
 
             $giftAmount = 0;
             $giftCard = null;
             if ($cart->gift_card_code) {
                 $giftCard = GiftCard::where('code', $cart->gift_card_code)->lockForUpdate()->first();
                 if ($giftCard && $giftCard->isValid() && (! $giftCard->issued_to_user_id || (int) $giftCard->issued_to_user_id === (int) $user->id)) {
-                    $giftAmount = min((int) $giftCard->balance, $afterLoyalty);
+                    $giftAmount = min((int) $giftCard->balance, $beforeGift);
                 } else {
                     throw ValidationException::withMessages(['gift_card' => 'کارت هدیه معتبر نیست.']);
                 }
             }
 
-            $total = max(0, $afterLoyalty - $giftAmount);
+            $total = max(0, $beforeGift - $giftAmount);
             $isTest = true; // Only the simulated test gateway exists in this release.
 
             $order = Order::create([
@@ -160,11 +148,9 @@ class OrderService
                 'subtotal' => $subtotal,
                 'discount_total' => $discount,
                 'shipping_cost' => $shippingCost,
-                'loyalty_discount' => $loyaltyDiscount,
                 'gift_card_amount' => $giftAmount,
                 'total' => $total,
                 'coupon_code' => $coupon?->code,
-                'loyalty_points_redeemed' => $loyaltyPoints,
                 'shipping_method_id' => $lockedMethod->id,
                 'shipping_method_name' => $lockedMethod->name,
                 'shipping_eta' => 'بین '.$lockedMethod->eta_min_days.' تا '.$lockedMethod->eta_max_days.' روز کاری',
@@ -208,10 +194,6 @@ class OrderService
                     $coupon->used_count = (int) $coupon->used_count + 1;
                     $coupon->save();
                 }
-            }
-
-            if ($loyaltyPoints > 0) {
-                $this->loyalty->redeem($user, $loyaltyPoints, $beforeLoyalty, $order->id, $isTest);
             }
 
             if ($giftCard && $giftAmount > 0) {
@@ -286,13 +268,6 @@ class OrderService
                 }
             }
 
-            // Refund redeemed points and reverse earned points/referral reward
-            // (both idempotent; test rows only touch the test ledger).
-            $this->loyalty->refundRedemption($order);
-            if ($wasPaid) {
-                $this->loyalty->reverseForOrder($order);
-            }
-
             // Release coupon usage (real usage count decremented, test usage never counted).
             if ($order->coupon_code) {
                 $usage = CouponUsage::where('order_id', $order->id)->first();
@@ -334,7 +309,7 @@ class OrderService
 
     /**
      * Complete an order refund exactly once. Restores eligible inventory,
-     * gift-card value and loyalty points. Coupon usage history is preserved by
+     * gift-card value. Coupon usage history is preserved by
      * business rule (coupons are not re-credited after a completed purchase).
      */
     public function processRefund(Order $order, string $actorType = 'admin', ?int $actorId = null, ?string $note = null): Order
@@ -391,11 +366,6 @@ class OrderService
                     }
                 }
             }
-
-            // Restore redeemed points and reverse earned/referral points
-            // (real balance for real orders; test ledger only for test orders).
-            $this->loyalty->refundRedemption($order);
-            $this->loyalty->reverseForOrder($order);
 
             OrderRefund::firstOrCreate(
                 ['order_id' => $order->id, 'type' => $type],
@@ -499,7 +469,7 @@ class OrderService
 
     /**
      * Complete a return after the item was physically received and inspected.
-     * Requires an approved request; stock, gift-card value and loyalty are only
+     * Requires an approved request; stock and gift-card value are only
      * restored here, once, through the idempotent refund workflow.
      */
     public function completeReturn(ReturnRequest $return, ?int $actorId = null): ReturnRequest

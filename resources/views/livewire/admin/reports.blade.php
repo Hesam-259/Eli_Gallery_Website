@@ -65,7 +65,7 @@
         </section>
 
         <section class="panel">
-            <h2 class="font-semibold mb-3">وضعیت سفارش‌ها و باشگاه وفاداری</h2>
+            <h2 class="font-semibold mb-3">وضعیت سفارش‌ها</h2>
             <div class="table-wrap mb-4"><table class="table">
                 <thead><tr><th>وضعیت</th><th>تعداد واقعی</th><th>مبلغ واقعی</th><th>تعداد آزمایشی</th><th>مبلغ آزمایشی</th></tr></thead>
                 <tbody>
@@ -74,15 +74,6 @@
                     @endforeach
                 </tbody>
             </table></div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
-                <div class="p-3 rounded-xl" style="background: var(--surface-2)"><span class="muted text-xs block">امتیاز واقعی کسب‌شده</span><strong>{{ \App\Support\Persian::digits($loyalty['earned']) }}</strong></div>
-                <div class="p-3 rounded-xl" style="background: var(--surface-2)"><span class="muted text-xs block">امتیاز آزمایشی کسب‌شده</span><strong>{{ \App\Support\Persian::digits($loyalty['test_earned']) }}</strong></div>
-                <div class="p-3 rounded-xl" style="background: var(--surface-2)"><span class="muted text-xs block">امتیاز واقعی مصرف‌شده</span><strong>{{ \App\Support\Persian::digits($loyalty['redeemed']) }}</strong></div>
-                <div class="p-3 rounded-xl" style="background: var(--surface-2)"><span class="muted text-xs block">امتیاز آزمایشی مصرف‌شده</span><strong>{{ \App\Support\Persian::digits($loyalty['test_redeemed']) }}</strong></div>
-                <div class="p-3 rounded-xl" style="background: var(--surface-2)"><span class="muted text-xs block">امتیاز واقعی برگشت‌خورده</span><strong>{{ \App\Support\Persian::digits($loyalty['reversed']) }}</strong></div>
-                <div class="p-3 rounded-xl" style="background: var(--surface-2)"><span class="muted text-xs block">امتیاز منقضی‌شده</span><strong>{{ \App\Support\Persian::digits($loyalty['expired']) }}</strong></div>
-            </div>
-            <p class="text-xs muted mt-3">معرفی‌ها: {{ \App\Support\Persian::digits($loyalty['referrals']) }} · پاداش‌داده‌شده: {{ \App\Support\Persian::digits($loyalty['referrals_rewarded']) }}</p>
         </section>
     </div>
 </div>

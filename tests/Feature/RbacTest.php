@@ -59,7 +59,7 @@ class RbacTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $customer, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $customer);
         $analyst = $this->analyst();
 
         // Viewing is allowed for read-only users.
@@ -84,7 +84,7 @@ class RbacTest extends TestCase
         $this->assertForbidden(fn () => Livewire::actingAs($analyst)->test(Inventory::class)->set('adjustId', $variant->id)->set('newQuantity', 999)->set('reason', 'test')->call('applyAdjust'), 'inventory.applyAdjust');
 
         $customer = User::where('mobile', '09120000000')->firstOrFail();
-        $this->assertForbidden(fn () => Livewire::actingAs($analyst)->test(Customers::class)->call('adjustPoints'), 'customers.adjustPoints');
+        $this->assertFalse(method_exists(Customers::class, 'adjustPoints'), 'Loyalty point adjustment is removed');
         $this->assertForbidden(fn () => Livewire::actingAs($analyst)->test(Customers::class)->call('toggleActive'), 'customers.toggleActive');
 
         $this->assertForbidden(fn () => Livewire::actingAs($analyst)->test(Marketing::class)->call('create'), 'marketing.create');

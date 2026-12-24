@@ -1,68 +1,40 @@
-# پایگاه داده
+# ساختار پایگاه داده (v1.0.3)
 
-## کلیات
+## خلاصه
 
-- موتور: MySQL 8 / MariaDB 10.4+، کدگذاری `utf8mb4`، کولیشن `utf8mb4_unicode_ci`، موتور InnoDB.
-- migrationها: پنج فایل در `database/migrations/` که ۶۳ جدول می‌سازند (نسخه ۱.۰.۱: `order_refunds` و `campaign_recipients`، ستون‌های `is_test` و `marketing_opt_in`).
-- فایل SQL آماده برای phpMyAdmin: `database/install/eli_schema.sql` (از روی همان migrationها تولید شده و همه جدول‌ها `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4` دارند؛ workflow تست MySQL 8 در `.github/workflows/mysql-tests.yml` اضافه شده اما اجرای واقعی آن در محیط توسعه انجام نشده — پیش از استفاده روی سایت اصلی روی پایگاه آزمایشی import کنید). مایگریشن `2026_12_25_000300_final_hardening` ستون‌های idempotency/reversal وفاداری، قفل مرجوعی فعال و فیلدهای claim کمپین را اضافه می‌کند؛ فایل SQL (۶۳ جدول + ۵ migration) بازتولید شده است. DDL در MySQL تراکنشی نیست؛ در صورت خطای midway دیتابیس خالی بسازید و دوباره import کنید یا بلوک `DROP TABLE IF EXISTS` انتهای فایل را اجرا کنید.
-- مبالغ به **تومان** و از نوع `bigint` هستند. هیچ مبلغ اعشاری وجود ندارد.
+- پایگاه داده: MySQL 8 (تست‌شده) / MariaDB 10.4+ (ادعای تست نشده) با `utf8mb4_unicode_ci`.
+- تعداد واقعی جدول‌های کاربردی: **۵۹** جدول؛ به‌همراه جدول متادیتای `migrations` مجموع **۶۰** جدول در `database/install/eli_schema.sql`.
+- اسکیمای کامل MySQL در `database/install/eli_schema.sql` از روی migrationها تولید می‌شود (`php scripts/gen_mysql_schema.php`) و در CI import و بررسی می‌شود.
+- همه Migrationهای نسخه‌های قبل دست‌نخورده باقی مانده‌اند؛ حذف Loyalty با Migration جدید `2026_12_27_000500_remove_loyalty.php` انجام می‌شود.
 
-## جدول‌ها به تفکیک حوزه
+## جدول‌های اصلی
 
-### کاربران و امنیت
-- `users`: مشتری و مدیر در یک جدول؛ `email` و `password` برای مشتری NULL است (ورود فقط با OTP). `mobile` یکتا، `is_admin`, `role_id`, `is_active`, ستون‌های 2FA (فقط ساختار؛ پیاده‌سازی نشده).
-- `customer_profiles`, `addresses`
-- `otp_codes` (هش کد، انقضا، تلاش، مصرف‌شده), `login_events` (ورود موفق/ناموفق، IP، UA)
-- `sessions` (درایور نشست), `cache`, `jobs`, `failed_jobs`
+- **فروشگاه:** `categories`, `brands`, `collections`, `products`, `product_images`, `product_variants`, `attributes`, `attribute_values`, `attribute_value_product`, `collection_product`, `product_tags`, `product_product_tag`, `reviews`, `wishlists`, `recently_viewed`, `search_history`
+- **سبد و سفارش:** `carts`, `cart_items`, `shipping_methods`, `orders`, `order_items`, `order_events`, `stock_reservations`, `inventory_movements`, `return_requests`, `payment_attempts`, `order_refunds`, `coupons`, `coupon_usages`, `gift_cards`, `gift_card_transactions`
+- **مشتری و احراز هویت:** `users`, `customer_profiles`, `addresses`, `otp_codes`, `login_events`, `user_notifications`, `support_conversations`, `support_messages`, `password_reset_tokens`, `sessions`
+- **بازاریابی و محتوا:** `newsletter_subscribers`, `campaigns`, `campaign_recipients`, `homepage_sections`, `banners`, `pages`, `post_categories`, `posts`, `settings`, `admin_audit_logs`
+- **مدیریت و زیرساخت:** `roles`, `permissions`, `permission_role`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `migrations`
 
-### کاتالوگ
-- `categories` (درختی با `parent_id`), `brands`, `collections`, `collection_product`
-- `products` (قیمت، `previous_price`، `search_text` نرمال‌شده برای جستجو، امتیاز، بازدید، فروش، فعال، ویژه…)
-- `product_images`, `product_variants` (`sku`, رنگ، سایز، `price_adjustment`, `stock_quantity`, `reserved_quantity`, `is_active`)
-- `attributes`, `attribute_values`, `attribute_value_product`, `product_tags`, `product_product_tag`
+## حذف Loyalty در v1.0.3
 
-### تعامل مشتری
-- `reviews` (وضعیت pending/approved/rejected، خرید تاییدشده، گزارش‌شده؛ یکتا بر اساس محصول+کاربر)
-- `wishlists`, `recently_viewed`, `search_history`
+Migration `2026_12_27_000500_remove_loyalty.php` این ساختارها را حذف می‌کند:
 
-### سبد، سفارش، پرداخت
-- `carts` (status: active/converted؛ `coupon_code`, `gift_card_code`), `cart_items`
-- `shipping_methods`
-- `orders` (`order_number` یکتا، وضعیت، `payment_status`, `is_test_transaction`, مبالغ تفکیک‌شده، `address_snapshot` JSON، زمان‌ها)
-- `order_items` (اسنپ‌شات نام، تصویر، رنگ، سایز، قیمت واحد و جمع)
-- `order_events` (تاریخ تغییر وضعیت، عامل، یادداشت)
-- `stock_reservations` (رزرو ۳۰ دقیقه‌ای موجودی), `inventory_movements` (دفتر گردش موجودی)
-- `return_requests`
-- `payment_attempts` (`gateway=fake`, `is_test`, `reference` یکتا، `idempotency_key` یکتا، وضعیت pending/success/failed/cancelled/expired)
+- جدول‌ها (به ترتیب فرزند به والد): `loyalty_allocations`, `loyalty_lots`, `loyalty_transactions`, `loyalty_accounts`, `referrals`, `loyalty_tiers`
+- ستون‌های `orders`: `loyalty_discount`, `loyalty_points_redeemed`, `loyalty_points_earned`
+- ستون‌های `customer_profiles`: `referral_code`, `referred_by` (به‌همراه Unique Index و Foreign Key مربوط)
+- کلیدهای `settings` با پیشوند `loyalty_` و `referral_`
 
-### بازاریابی و وفاداری
-- `coupons`, `coupon_usages`
-- `loyalty_tiers`, `loyalty_accounts`, `loyalty_transactions` (دفتر تغییرناپذیر؛ `is_test` جدا؛ `expires_at`)
-- `referrals`
-- `gift_cards`, `gift_card_transactions` (دارای `is_test`)
-- `newsletter_subscribers`, `campaigns`
+**قواعد داده:**
 
-### پشتیبانی و محتوا
-- `support_conversations`, `support_messages` (پیوست خصوصی، `is_internal_note`)
-- `user_notifications`
-- `homepage_sections` (نوع، ترتیب، بازه نمایش، `settings` JSON)
-- `banners`, `pages`, `post_categories`, `posts`
-- `settings` (key/value با JSON), `admin_audit_logs`
+1. مبالغ تاریخی سفارش‌ها (`subtotal`, `discount_total`, `shipping_cost`, `gift_card_amount`, `total`)، اقلام، پرداخت‌ها و رویدادها هرگز بازمحاسبه یا تغییر داده نمی‌شوند.
+2. حذف Loyalty هیچ تأثیری بر `reviews.rating`، نظرات محصول، کوپن، کارت هدیه، انبار یا مرجوعی ندارد.
+3. `down()` فقط ساختار خالی v1.0.2 را برای تست rollback می‌سازد؛ داده‌های Loyalty حذف‌شده قابل بازیابی نیستند مگر از Backup واقعی.
+4. فرآیند Upgrade و Preflight در `docs/INSTALLATION.md` و `docs/DATABASE` مستند شده است؛ قبل از ارتقا Backup الزامی است.
 
-## قواعد داده مهم
+## قواعد مهم
 
-1. **موجودی:** موجودی قابل فروش = `stock_quantity - reserved_quantity`. هر تغییر موجودی از طریق `InventoryService` انجام می‌شود و ردیف `inventory_movements` می‌سازد.
-2. **رزرو:** با ثبت سفارش، موجودی رزرو می‌شود؛ با پرداخت موفق کسر قطعی (`commitOrder`)؛ با لغو/انقضا آزاد می‌شود.
-3. **امتیاز وفاداری:** `loyalty_transactions` فقط افزودنی است. موجودی واقعی = مجموع تراکنش‌های `is_test=false` منهای `redeem`/`expire`. تراکنش‌های آزمایشی هیچ‌گاه قابل استفاده نیستند.
-4. **سفارش آزمایشی:** در نسخه ۱.۰.۰ همه سفارش‌ها `is_test_transaction=true` و `payment_status=paid_test` دارند. «درآمد واقعی» در گزارش‌ها فقط سفارش‌های `payment_status=paid` با `is_test_transaction=false` است.
-5. **کوپن:** با ثبت سفارش مصرف ثبت می‌شود و با لغو سفارش پرداخت‌نشده آزاد می‌شود.
-6. **حذف:** حذف محصول در پنل مدیریت، محصول را حذف می‌کند؛ اقلام سفارش‌های قبلی اسنپ‌شات خود را دارند، اما لینک محصول در سفارش‌های قدیمی از بین می‌رود (برای حذف دائمی محصولی که فروش داشته، بهتر است آن را «غیرفعال/برداشتن» کنید).
-
-## اجرای مستقیم migration
-
-```bash
-php artisan migrate --force
-php artisan migrate:fresh --seed --force   # فقط توسعه — همه داده‌ها پاک می‌شود
-```
-
-`DatabaseSeeder` در محیط production فقط `CoreSeeder` را اجرا می‌کند و داده نمایشی نمی‌سازد.
+- **Test Sandbox:** سفارش‌های آزمایشی (`is_test_transaction=true`) هرگز موجودی واقعی، `sold_count`، سهمیه کوپن یا مانده کارت هدیه واقعی را مصرف نمی‌کنند و در گزارش‌های واقعی شمرده نمی‌شوند.
+- **سفارش و پرداخت:** مبالغ به تومان (Integer) ذخیره می‌شوند. فرمول سفارش جدید: `Total = Subtotal - CouponDiscount + ShippingCost - GiftCardAmount`.
+- **Idempotency:** پرداخت آزمایشی، لغو سفارش، Refund، مرجوعی و Claim گیرنده کمپین با قفل ردیف و قیود یکتا محافظت می‌شوند.
+- **صف کمپین:** `campaign_recipients` وضعیت‌های `pending`, `processing`, `sent`, `accepted`, `logged`, `failed`, `uncertain` را با `attempts`, `claimed_at`, `claimed_by` نگه می‌دارد؛ `campaigns.uncertain_count` جداگانه ثبت می‌شود.
+- **OTP:** جدول `otp_codes` فقط هش کد را ذخیره می‌کند؛ کد خام هرگز در لاگ یا دیتابیس ذخیره نمی‌شود.

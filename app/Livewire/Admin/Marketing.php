@@ -11,8 +11,6 @@ use App\Models\Category;
 use App\Models\Coupon;
 use App\Models\GiftCard;
 use App\Models\GiftCardTransaction;
-use App\Models\LoyaltyAccount;
-use App\Models\LoyaltyTier;
 use App\Models\NewsletterSubscriber;
 use App\Models\Product;
 use App\Models\User;
@@ -26,7 +24,7 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 #[Layout('layouts.admin')]
-#[Title('بازاریابی، تخفیف‌ها و وفاداری')]
+#[Title('بازاریابی و تخفیف‌ها')]
 class Marketing extends Component
 {
     use AuthorizesAdmin;
@@ -65,10 +63,6 @@ class Marketing extends Component
                 'is_test' => false, 'is_active' => true,
             ],
             'campaigns' => ['name' => '', 'channel' => 'in_app', 'segment' => 'all', 'subject' => '', 'body' => ''],
-            'tiers' => [
-                'name' => '', 'slug' => '', 'min_points' => 0, 'earning_multiplier' => 1,
-                'discount_percent' => 0, 'perks' => '', 'is_active' => true, 'sort_order' => 0,
-            ],
             default => [],
         };
     }
@@ -91,7 +85,6 @@ class Marketing extends Component
             'coupons' => Coupon::findOrFail($id),
             'giftcards' => GiftCard::findOrFail($id),
             'campaigns' => Campaign::findOrFail($id),
-            'tiers' => LoyaltyTier::findOrFail($id),
             default => null,
         };
         $this->editingId = $id;
@@ -240,33 +233,6 @@ class Marketing extends Component
             }
             $campaign->fill($payload)->save();
             $audit->log('campaign.save', 'Campaign', $campaign->id);
-        } elseif ($this->tab === 'tiers') {
-            $validated = $this->validate([
-                'form.name' => ['required', 'string', 'max:100'],
-                'form.slug' => ['required', 'string', 'max:40', 'regex:/^[a-z0-9\-]+$/'],
-                'form.min_points' => ['required', 'integer', 'min:0', 'max:100000000'],
-                'form.earning_multiplier' => ['required', 'numeric', 'min:1', 'max:5'],
-                'form.discount_percent' => ['required', 'integer', 'min:0', 'max:90'],
-                'form.perks' => ['nullable', 'string', 'max:255'],
-                'form.is_active' => ['boolean'],
-                'form.sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
-            ]);
-            $form = $validated['form'];
-            $dup = LoyaltyTier::where('slug', $form['slug'])->when($this->editingId, fn ($q) => $q->where('id', '!=', $this->editingId))->exists();
-            if ($dup) {
-                $this->addError('form.slug', 'این شناسه قبلا برای سطح دیگری ثبت شده است.');
-
-                return;
-            }
-            $tier = $this->editingId ? LoyaltyTier::findOrFail($this->editingId) : new LoyaltyTier;
-            $tier->fill([
-                'name' => $form['name'], 'slug' => $form['slug'], 'min_points' => (int) $form['min_points'],
-                'earning_multiplier' => (float) $form['earning_multiplier'], 'discount_percent' => (int) $form['discount_percent'],
-                'perks' => ($form['perks'] ?? '') ?: null,
-                'is_active' => (bool) ($form['is_active'] ?? false),
-                'sort_order' => (int) ($form['sort_order'] ?? 0),
-            ])->save();
-            $audit->log('loyalty_tier.save', 'LoyaltyTier', $tier->id);
         }
         $this->showForm = false;
         $this->dispatch('toast', message: 'ذخیره شد.', type: 'success');
@@ -278,7 +244,6 @@ class Marketing extends Component
         $record = match ($model) {
             'coupon' => Coupon::findOrFail($id),
             'giftcard' => GiftCard::findOrFail($id),
-            'tier' => LoyaltyTier::findOrFail($id),
             default => null,
         };
         if ($record) {
@@ -299,14 +264,6 @@ class Marketing extends Component
                 return;
             }
             $coupon->delete();
-        } elseif ($model === 'tier') {
-            $tier = LoyaltyTier::findOrFail($id);
-            if (LoyaltyAccount::where('tier_slug', $tier->slug)->exists()) {
-                $this->dispatch('toast', message: 'این سطح به مشتریانی اختصاص دارد و حذف نمی‌شود؛ آن را غیرفعال کنید.', type: 'error');
-
-                return;
-            }
-            $tier->delete();
         } else {
             return;
         }
@@ -474,7 +431,9 @@ class Marketing extends Component
     {
         $query = User::where('is_admin', false)->where('is_active', true);
         if ($segment === 'vip') {
-            $query->whereHas('loyaltyAccount', fn ($q) => $q->whereIn('tier_slug', ['gold', 'vip']));
+            // Purchasing customers (real paid orders) without any loyalty tier dependency.
+            $query->whereHas('orders', fn ($q) => $q->where('is_test_transaction', false)
+                ->where('payment_status', 'paid')->whereNotIn('status', ['refunded', 'cancelled']));
         }
         if ($segment === 'inactive') {
             $query->whereDoesntHave('orders', fn ($q) => $q->where('created_at', '>=', now()->subDays(60)));
@@ -494,13 +453,12 @@ class Marketing extends Component
             'coupons' => Coupon::with('category', 'product')->latest()->get(),
             'giftCards' => GiftCard::latest()->limit(50)->get(),
             'campaigns' => Campaign::latest()->get(),
-            'tiers' => LoyaltyTier::orderBy('min_points')->get(),
             'subscribers' => NewsletterSubscriber::latest()->limit(100)->get(),
             'categories' => Category::orderBy('name')->get(),
             'products' => Product::orderBy('name')->get(['id', 'name']),
             'segmentCounts' => [
                 'all' => User::where('is_admin', false)->where('is_active', true)->count(),
-                'vip' => User::where('is_admin', false)->whereHas('loyaltyAccount', fn ($q) => $q->whereIn('tier_slug', ['gold', 'vip']))->count(),
+                'vip' => User::where('is_admin', false)->whereHas('orders', fn ($q) => $q->where('is_test_transaction', false)->where('payment_status', 'paid')->whereNotIn('status', ['refunded', 'cancelled']))->count(),
                 'inactive' => User::where('is_admin', false)->whereDoesntHave('orders', fn ($q) => $q->where('created_at', '>=', now()->subDays(60)))->count(),
                 'abandoned_cart' => Cart::where('status', 'active')->whereNotNull('user_id')->where('last_activity_at', '<', now()->subMinutes(60))->whereHas('items')->distinct('user_id')->count('user_id'),
                 'newsletter' => NewsletterSubscriber::where('is_active', true)->count(),

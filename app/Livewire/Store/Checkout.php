@@ -5,7 +5,6 @@ namespace App\Livewire\Store;
 use App\Models\Address;
 use App\Models\ShippingMethod;
 use App\Services\CartService;
-use App\Services\LoyaltyService;
 use App\Services\OrderService;
 use App\Services\PaymentService;
 use App\Services\ShippingService;
@@ -33,8 +32,6 @@ class Checkout extends Component
     ];
 
     public ?int $shippingMethodId = null;
-
-    public int $redeemPoints = 0;
 
     public string $paymentMethod = 'fake';
 
@@ -128,7 +125,7 @@ class Checkout extends Component
 
                 return;
             }
-            $totals = $cart->totals($method, 0);
+            $totals = $cart->totals($method);
             try {
                 $shipping->assertEligible($method, $province, (int) $totals['subtotal'], (int) $totals['quantity']);
             } catch (ValidationException $e) {
@@ -136,7 +133,6 @@ class Checkout extends Component
 
                 return;
             }
-            $this->redeemPoints = max(0, $this->redeemPoints);
             $this->step = 4;
         }
     }
@@ -147,7 +143,7 @@ class Checkout extends Component
         $this->resetErrorBag();
     }
 
-    public function placeOrder(CartService $cart, OrderService $orders, PaymentService $payments, LoyaltyService $loyalty): void
+    public function placeOrder(CartService $cart, OrderService $orders, PaymentService $payments): void
     {
         $this->resetErrorBag();
         $user = auth()->user();
@@ -172,13 +168,8 @@ class Checkout extends Component
             return;
         }
 
-        // Clamp redeem points to the server-side maximum before placing the order.
-        $totals = $cart->totals($method, 0);
-        $max = $loyalty->maxRedeemable($user, $totals['before_loyalty']);
-        $points = min(max(0, $this->redeemPoints), $max['points']);
-
         try {
-            $order = $orders->placeOrder($cartModel, $address->toSnapshot(), $method, $user, $points, $this->note ?: null);
+            $order = $orders->placeOrder($cartModel, $address->toSnapshot(), $method, $user, $this->note ?: null);
             $attempt = $payments->start($order);
             $this->dispatch('cart-updated');
             $this->redirectRoute('payment.test', ['attempt' => $attempt->reference], navigate: false);
@@ -206,20 +197,18 @@ class Checkout extends Component
         return ['آذربایجان شرقی', 'آذربایجان غربی', 'اردبیل', 'اصفهان', 'البرز', 'ایلام', 'بوشهر', 'تهران', 'چهارمحال و بختیاری', 'خراسان جنوبی', 'خراسان رضوی', 'خراسان شمالی', 'خوزستان', 'زنجان', 'سمنان', 'سیستان و بلوچستان', 'فارس', 'قزوین', 'قم', 'کردستان', 'کرمان', 'کرمانشاه', 'کهگیلویه و بویراحمد', 'گلستان', 'گیلان', 'لرستان', 'مازندران', 'مرکزی', 'هرمزگان', 'همدان', 'یزد'];
     }
 
-    public function render(CartService $cart, ShippingService $shipping, LoyaltyService $loyalty)
+    public function render(CartService $cart, ShippingService $shipping)
     {
         $user = auth()->user();
         $method = $this->shippingMethodId ? ShippingMethod::find($this->shippingMethodId) : null;
-        $totals = $cart->totals($method, 0);
+        $totals = $cart->totals($method);
         $province = $this->address['province'] ?? null;
         $options = $shipping->options($province, $totals['subtotal'], $totals['quantity']);
         $addresses = $user->addresses()->orderByDesc('is_default')->get();
-        $maxRedeem = $loyalty->maxRedeemable($user, max(0, $totals['before_loyalty']));
-        $pointsBalance = $loyalty->realBalance($user);
         $provinces = self::provinces();
-        $preview = $cart->totals($method, min($this->redeemPoints, $maxRedeem['points']));
+        $preview = $totals;
 
-        return view('livewire.store.checkout', compact('totals', 'options', 'addresses', 'maxRedeem', 'pointsBalance', 'provinces', 'preview', 'method'))
+        return view('livewire.store.checkout', compact('totals', 'options', 'addresses', 'provinces', 'preview', 'method'))
             ->title('تسویه حساب | '.setting('store_name', 'الی گالری'));
     }
 }

@@ -6,7 +6,6 @@ use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\GiftCard;
 use App\Models\GiftCardTransaction;
-use App\Models\LoyaltyTransaction;
 use App\Models\Order;
 use App\Models\OrderEvent;
 use App\Models\OrderRefund;
@@ -16,7 +15,6 @@ use App\Models\ShippingMethod;
 use App\Models\StockReservation;
 use App\Models\User;
 use App\Services\CartService;
-use App\Services\LoyaltyService;
 use App\Services\OrderService;
 use App\Services\PaymentService;
 use Illuminate\Validation\ValidationException;
@@ -38,7 +36,7 @@ class SandboxIsolationTest extends TestCase
         return $user;
     }
 
-    private function placeTestOrder(User $user, ?GiftCard $gift = null, bool $coupon = false, int $redeem = 0): array
+    private function placeTestOrder(User $user, ?GiftCard $gift = null, bool $coupon = false): array
     {
         $product = Product::active()->whereHas('variants', fn ($q) => $q->where('stock_quantity', '>', 2)->where('is_active', true))->firstOrFail();
         $variant = $product->variants()->where('is_active', true)->where('stock_quantity', '>', 2)->firstOrFail();
@@ -51,28 +49,25 @@ class SandboxIsolationTest extends TestCase
             $this->assertTrue($cart->applyGiftCard($gift->code)['ok']);
         }
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user, $redeem);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست', 'province' => 'تهران', 'city' => 'تهران', 'address' => 'خیابان تست پلاک ۱'], $method, $user);
 
         return [$order, $product, $variant];
     }
 
-    public function test_test_transaction_does_not_consume_real_inventory_coupon_giftcard_or_loyalty(): void
+    public function test_test_transaction_does_not_consume_real_inventory_coupon_or_giftcard(): void
     {
         $user = $this->customer();
-        app(LoyaltyService::class)->adjust($user, 500, 'هدیه تست', null, null, false);
         $gift = GiftCard::create(['code' => 'GIFT-TEST-100', 'initial_balance' => 100000, 'balance' => 100000, 'is_active' => true]);
 
-        [$order, $product, $variant] = $this->placeTestOrder($user, $gift, true, 100);
+        [$order, $product, $variant] = $this->placeTestOrder($user, $gift, true);
         $stockBefore = $variant->stock_quantity;
         $soldBefore = (int) $product->sold_count;
 
         $this->assertTrue($order->is_test_transaction);
         $this->assertSame('unpaid', $order->payment_status);
-        $this->assertSame(100, $order->loyalty_points_redeemed);
         $this->assertGreaterThan(0, $order->gift_card_amount);
 
         // Sandbox policy: real balances and quotas are untouched even at placement.
-        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
         $this->assertSame(0, (int) Coupon::where('code', 'WELCOME10')->value('used_count'));
         $this->assertSame(1, CouponUsage::where('order_id', $order->id)->where('is_test', true)->count());
         $this->assertSame(0, CouponUsage::where('order_id', $order->id)->where('is_test', false)->count());
@@ -87,27 +82,24 @@ class SandboxIsolationTest extends TestCase
         $this->assertSame('paid_test', $order->fresh()->payment_status);
 
         // Payment success in test mode must not decrement stock, increment sold_count,
-        // consume real coupon quota, consume gift-card balance or credit real points.
+        // consume real coupon quota or gift-card balance.
         $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
         $this->assertSame(0, (int) $variant->fresh()->reserved_quantity);
         $this->assertSame($soldBefore, (int) $product->fresh()->sold_count);
         $this->assertSame(0, (int) Coupon::where('code', 'WELCOME10')->value('used_count'));
         $this->assertSame(100000, (int) $gift->fresh()->balance);
-        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
-        $this->assertGreaterThan(0, (int) LoyaltyTransaction::where('order_id', $order->id)->where('is_test', true)->count());
 
         // Duplicate callback must not double-apply any side effect.
         $again = app(PaymentService::class)->simulate($attempt->fresh(), 'success');
         $this->assertTrue($again['duplicate']);
         $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
-        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
         $this->assertSame(1, OrderEvent::where('order_id', $order->id)->where('to_status', 'payment_confirmed')->count());
     }
 
     public function test_refund_is_idempotent_and_preserves_coupon_history(): void
     {
         $user = $this->customer();
-        [$order, $product, $variant] = $this->placeTestOrder($user, null, true, 0);
+        [$order, $product, $variant] = $this->placeTestOrder($user, null, true);
         $attempt = app(PaymentService::class)->start($order);
         app(PaymentService::class)->simulate($attempt, 'success');
         $order->refresh();

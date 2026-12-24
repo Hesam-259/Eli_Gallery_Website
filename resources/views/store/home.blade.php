@@ -169,7 +169,7 @@
     {{-- Services strip --}}
     <section class="container-eli pb-16">
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            @foreach ([['truck', 'ارسال سریع', 'پست پیشتاز، تیپاکس و پیک تهران'], ['shield', 'تضمین کیفیت', 'بررسی دقیق هر محصول پیش از ارسال'], ['refresh', 'مرجوعی آسان', 'تا ۷ روز پس از تحویل'], ['gift', 'باشگاه مشتریان', 'امتیاز از هر خرید و پاداش معرفی دوستان']] as [$icon, $title, $text])
+            @foreach ([['truck', 'ارسال سریع', 'پست پیشتاز، تیپاکس و پیک تهران'], ['shield', 'تضمین کیفیت', 'بررسی دقیق هر محصول پیش از ارسال'], ['refresh', 'مرجوعی آسان', 'تا ۷ روز پس از تحویل'], ['gift', 'بسته‌بندی هدیه', 'بسته‌بندی شکیل برای هدیه دادن']] as [$icon, $title, $text])
                 <div class="panel flex items-start gap-3 reveal">
                     <span class="w-11 h-11 rounded-full grid place-items-center shrink-0" style="background: var(--accent-soft)"><x-icon :name="$icon" class="w-5 h-5 text-accent" /></span>
                     <div>

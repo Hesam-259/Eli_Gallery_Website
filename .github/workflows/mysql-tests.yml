@@ -2,12 +2,44 @@ name: Tests (MySQL 8 + SQLite)
 
 on:
   push:
-    branches: [main, 'fix/**']
+    branches: [main, 'fix/**', 'refactor/**', 'feat/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 jobs:
+  quality:
+    name: Static checks, dependency audits and asset guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, sqlite3, mbstring, openssl, gd, fileinfo, zip
+          coverage: none
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Composer validate and audit
+        run: |
+          composer validate --no-check-publish
+          composer audit
+      - name: Pint style check and CDN asset guard
+        run: |
+          php vendor/bin/pint --test
+          php scripts/scan_cdn_assets.php
+      - name: NPM install, audit and build
+        run: |
+          npm ci
+          npm audit
+          npm run build
+
   mysql:
     name: MySQL 8 integration + full PHPUnit suite
     runs-on: ubuntu-latest
@@ -85,7 +117,7 @@ jobs:
           done
 
 
-      - name: Test upgrade from a v1.0.1 schema with representative legacy loyalty records
+      - name: Test upgrade from a v1.0.2 schema with legacy loyalty/referral data
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1
@@ -95,21 +127,41 @@ jobs:
           DB_PASSWORD: root
         run: |
           mysql -h 127.0.0.1 -uroot -proot -e "DROP DATABASE IF EXISTS eli_upgrade_test; CREATE DATABASE eli_upgrade_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-          mkdir -p /tmp/v101_migrations
-          cp database/migrations/0001_* database/migrations/2026_01_* database/migrations/2026_12_24_* database/migrations/2026_12_25_* /tmp/v101_migrations/
-          php artisan migrate --path=/tmp/v101_migrations --realpath --force
-          mysql -h 127.0.0.1 -uroot -proot eli_upgrade_test -e "INSERT INTO users (mobile,name,is_active,created_at,updated_at) VALUES ('09129990001','Legacy',1,NOW(),NOW()); SET @uid=LAST_INSERT_ID(); INSERT INTO loyalty_accounts (user_id,points_balance,lifetime_points,tier_slug,created_at,updated_at) VALUES (@uid,140,200,'standard',NOW(),NOW()); SET @aid=LAST_INSERT_ID(); INSERT INTO loyalty_transactions (loyalty_account_id,points,type,reason,is_test,created_at) VALUES (@aid,200,'earn','legacy earn',0,NOW()), (@aid,60,'redeem','legacy redeem',0,NOW());"
+          mkdir -p /tmp/v102_migrations
+          cp database/migrations/0001_* database/migrations/2026_01_* database/migrations/2026_12_24_* database/migrations/2026_12_25_* database/migrations/2026_12_26_* /tmp/v102_migrations/
+          php artisan migrate --path=/tmp/v102_migrations --realpath --force
+          mysql -h 127.0.0.1 -uroot -proot eli_upgrade_test <<'SQL'
+          INSERT INTO users (mobile,name,is_active,created_at,updated_at) VALUES ('09129990001','Legacy One',1,NOW(),NOW()),('09129990002','Legacy Two',1,NOW(),NOW());
+          SET @u1=(SELECT id FROM users WHERE mobile='09129990001'); SET @u2=(SELECT id FROM users WHERE mobile='09129990002');
+          INSERT INTO customer_profiles (user_id,first_name,last_name,referral_code,referred_by,marketing_opt_in,created_at,updated_at) VALUES (@u1,'سارا','تستی','REF-OLD-1',@u2,1,NOW(),NOW());
+          INSERT INTO orders (order_number,user_id,status,payment_status,subtotal,discount_total,shipping_cost,loyalty_discount,gift_card_amount,total,coupon_code,loyalty_points_redeemed,loyalty_points_earned,is_test_transaction,created_at,updated_at) VALUES ('ELI-UPGRADE-1',@u1,'delivered','paid',1300000,15000,95000,10000,50000,1230000,'KEEP10',100,320,0,NOW(),NOW());
+          INSERT INTO loyalty_tiers (name,slug,min_points,earning_multiplier,discount_percent,is_active,sort_order,created_at,updated_at) VALUES ('Gold','gold',2000,1.25,5,1,0,NOW(),NOW());
+          INSERT INTO loyalty_accounts (user_id,points_balance,lifetime_points,tier_slug,created_at,updated_at) VALUES (@u1,-50,700,'gold',NOW(),NOW());
+          SET @a1=(SELECT id FROM loyalty_accounts WHERE user_id=@u1); SET @o1=(SELECT id FROM orders WHERE order_number='ELI-UPGRADE-1');
+          INSERT INTO loyalty_transactions (loyalty_account_id,points,type,reason,order_id,is_test,created_at,idempotency_key) VALUES (@a1,500,'earn','legacy earn',@o1,0,NOW(),'legacy-earn-1');
+          SET @t1=(SELECT id FROM loyalty_transactions WHERE idempotency_key='legacy-earn-1');
+          INSERT INTO loyalty_transactions (loyalty_account_id,points,type,reason,order_id,is_test,created_at,reversal_of_id) VALUES (@a1,0,'reversal','incomplete v1.0.1 reversal',@o1,0,NOW(),@t1);
+          SET @t2=LAST_INSERT_ID();
+          INSERT INTO loyalty_lots (loyalty_account_id,source_transaction_id,is_test,points_original,points_remaining,points_expired,expires_at,expired_at,created_at) VALUES (@a1,@t1,0,500,0,500,NOW()-INTERVAL 10 DAY,NOW()-INTERVAL 10 DAY,NOW());
+          SET @l1=LAST_INSERT_ID();
+          INSERT INTO loyalty_allocations (loyalty_transaction_id,loyalty_lot_id,points,created_at) VALUES (@t2,@l1,10,NOW());
+          INSERT INTO referrals (referrer_id,referee_id,code,status,reward_points,completed_at,created_at,updated_at) VALUES (@u2,@u1,'REF-OLD-1','completed',200,NOW(),NOW(),NOW());
+          INSERT INTO settings (`key`,`value`,created_at,updated_at) VALUES ('loyalty_enabled','1',NOW(),NOW()),('referral_reward_points','200',NOW(),NOW()),('store_name','"الی گالری"',NOW(),NOW());
+          SQL
           php artisan migrate --force
-          php artisan migrate:status | tail -5
-          ROWS=$(mysql -N -h 127.0.0.1 -uroot -proot eli_upgrade_test -e "SELECT COUNT(*) FROM loyalty_transactions;")
-          test "$ROWS" = "2"
-          USER_EXISTS=$(mysql -N -h 127.0.0.1 -uroot -proot eli_upgrade_test -e "SELECT COUNT(*) FROM users WHERE mobile='09129990001';")
-          test "$USER_EXISTS" = "1"
-          LOTS=$(mysql -N -h 127.0.0.1 -uroot -proot eli_upgrade_test -e "SELECT CONCAT(points_original,':',points_remaining) FROM loyalty_lots;")
-          echo "Backfilled lot: $LOTS"
-          test "$LOTS" = "200:140"
-          ALLOC=$(mysql -N -h 127.0.0.1 -uroot -proot eli_upgrade_test -e "SELECT points FROM loyalty_allocations;")
-          test "$ALLOC" = "60"
+          SQL() { mysql -N -h 127.0.0.1 -uroot -proot eli_upgrade_test -e "$1"; }
+          for table in loyalty_tiers loyalty_accounts loyalty_transactions loyalty_lots loyalty_allocations referrals; do
+            test "$(SQL "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='eli_upgrade_test' AND table_name='$table';")" = "0"
+          done
+          for col in "orders.loyalty_discount" "orders.loyalty_points_redeemed" "orders.loyalty_points_earned" "customer_profiles.referral_code" "customer_profiles.referred_by"; do
+            t=${col%%.*}; c=${col#*.}
+            test "$(SQL "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='eli_upgrade_test' AND table_name='$t' AND column_name='$c';")" = "0"
+          done
+          test "$(SQL "SELECT COUNT(*) FROM users;")" = "2"
+          test "$(SQL "SELECT CONCAT(total,':',subtotal,':',discount_total,':',gift_card_amount,':',status,':',payment_status) FROM orders WHERE order_number='ELI-UPGRADE-1';")" = "1230000:1300000:15000:50000:delivered:paid"
+          test "$(SQL "SELECT first_name FROM customer_profiles WHERE user_id=(SELECT id FROM users WHERE mobile='09129990001');")" = "سارا"
+          test "$(SQL "SELECT COUNT(*) FROM settings WHERE `key` LIKE 'loyalty\_%' OR `key` LIKE 'referral\_%';")" = "0"
+          test "$(SQL "SELECT COUNT(*) FROM settings WHERE `key`='store_name';")" = "1"
 
       - name: Import generated SQL schema into an empty database
         run: |
@@ -117,29 +169,38 @@ jobs:
           mysql -h 127.0.0.1 -uroot -proot eli_import_test < database/install/eli_schema.sql
           TABLES=$(mysql -N -h 127.0.0.1 -uroot -proot eli_import_test -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='eli_import_test';")
           echo "Imported tables: $TABLES"
-          test "$TABLES" -ge 63
+          test "$TABLES" = "60"
           mysql -N -h 127.0.0.1 -uroot -proot eli_import_test -e "SELECT table_name, engine FROM information_schema.tables WHERE table_schema='eli_import_test' AND engine <> 'InnoDB';" | tee /tmp/non_innodb.txt
           test ! -s /tmp/non_innodb.txt
 
       - name: Verify expected tables, columns, indexes and foreign keys after manual SQL import
         run: |
           SQL() { mysql -N -h 127.0.0.1 -uroot -proot eli_import_test -e "$1"; }
-          for table in users orders order_items order_events payment_attempts inventory_movements stock_reservations return_requests order_refunds loyalty_accounts loyalty_transactions loyalty_lots loyalty_allocations coupons coupon_usages gift_cards gift_card_transactions referrals campaigns campaign_recipients newsletter_subscribers settings; do
+          for table in users orders order_items order_events payment_attempts inventory_movements stock_reservations return_requests order_refunds coupons coupon_usages gift_cards gift_card_transactions campaigns campaign_recipients newsletter_subscribers settings migrations; do
             COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='eli_import_test' AND table_name='$table';")
             echo "table $table: $COUNT"
             test "$COUNT" = "1"
           done
-          for col in "loyalty_transactions.idempotency_key" "loyalty_transactions.reversal_of_id" "return_requests.order_status_before" "return_requests.active_lock" "campaign_recipients.attempts" "campaign_recipients.claimed_at" "campaign_recipients.claimed_by" "campaigns.uncertain_count" "coupon_usages.is_test" "customer_profiles.marketing_opt_in" "loyalty_lots.points_remaining" "loyalty_lots.points_expired" "loyalty_lots.reversed_at" "loyalty_allocations.points"; do
+          for table in loyalty_tiers loyalty_accounts loyalty_transactions loyalty_lots loyalty_allocations referrals; do
+            COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='eli_import_test' AND table_name='$table';")
+            test "$COUNT" = "0"
+          done
+          for col in "return_requests.order_status_before" "return_requests.active_lock" "campaign_recipients.attempts" "campaign_recipients.claimed_at" "campaign_recipients.claimed_by" "campaigns.uncertain_count" "coupon_usages.is_test" "customer_profiles.marketing_opt_in"; do
             t=${col%%.*}; c=${col#*.}
             COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='eli_import_test' AND table_name='$t' AND column_name='$c';")
             echo "column $col: $COUNT"
             test "$COUNT" = "1"
           done
-          for idx in "loyalty_transactions_idempotency_key_unique:loyalty_transactions" "return_requests_order_id_active_lock_unique:return_requests" "campaign_recipients_campaign_id_recipient_key_unique:campaign_recipients" "order_refunds_order_id_type_unique:order_refunds" "loyalty_allocations_txn_lot_unique:loyalty_allocations" "loyalty_lots_source_transaction_id_unique:loyalty_lots"; do
+          for idx in "return_requests_order_id_active_lock_unique:return_requests" "campaign_recipients_campaign_id_recipient_key_unique:campaign_recipients" "order_refunds_order_id_type_unique:order_refunds"; do
             i=${idx%%:*}; t=${idx#*:}
             COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='eli_import_test' AND table_name='$t' AND index_name='$i' AND non_unique=0;")
             echo "unique index $t.$i: $COUNT"
             test "$COUNT" -ge "1"
+          done
+          for col in "orders.loyalty_discount" "orders.loyalty_points_redeemed" "orders.loyalty_points_earned" "customer_profiles.referral_code" "customer_profiles.referred_by"; do
+            t=${col%%.*}; c=${col#*.}
+            COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='eli_import_test' AND table_name='$t' AND column_name='$c';")
+            test "$COUNT" = "0"
           done
           FKS=$(SQL "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='eli_import_test';")
           echo "foreign keys: $FKS"
