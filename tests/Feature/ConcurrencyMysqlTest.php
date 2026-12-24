@@ -9,16 +9,23 @@ use App\Models\LoyaltyAccount;
 use App\Models\LoyaltyTransaction;
 use App\Models\User;
 use App\Services\LoyaltyService;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Tests\TestCase;
 
 /**
  * True multi-process concurrency tests. They only run against MySQL 8 in CI
  * (SQLite in-memory cannot be shared between processes).
+ *
+ * DatabaseMigrations is used instead of RefreshDatabase because forked worker
+ * connections must see committed rows; a wrapping test transaction would hide
+ * the seeded fixtures from the child processes.
  */
-class ConcurrencyMysqlTest extends TestCase
+class ConcurrencyMysqlTest extends BaseTestCase
 {
+    use DatabaseMigrations;
+
     protected function setUp(): void
     {
         parent::setUp();

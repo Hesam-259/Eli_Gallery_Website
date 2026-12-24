@@ -147,6 +147,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Report MySQL PHPUnit failure details
+        if: failure()
+        run: |
+          if [ -s /tmp/phpunit-mysql.txt ]; then
+            echo "::error::$(grep -E 'FAILED|Tests:|Duration:|SQLSTATE|Error|Exception|Failed asserting' /tmp/phpunit-mysql.txt | head -40 | tr '\n' ' ' | cut -c1-6000)"
+          fi
+
   sqlite:
     name: SQLite compatibility full PHPUnit suite
     runs-on: ubuntu-latest
