@@ -69,9 +69,19 @@ jobs:
       - name: Test full rollback and re-migrate
         env: *mysql_env
         run: |
-          php artisan migrate:reset --force
-          php artisan migrate --force
-          php artisan db:seed --force
+          set -o pipefail
+          php artisan migrate:reset --force 2>&1 | tee /tmp/reset.log
+          php artisan migrate --force 2>&1 | tee /tmp/migrate.log
+          php artisan db:seed --force 2>&1 | tee /tmp/seed.log
+
+      - name: Report migration failure details
+        if: failure()
+        run: |
+          for f in /tmp/reset.log /tmp/migrate.log /tmp/seed.log; do
+            if [ -s "$f" ]; then
+              echo "::error::$(tail -n 15 "$f" | tr '\n' ' ')"
+            fi
+          done
 
       - name: Import generated SQL schema into an empty database
         run: |
