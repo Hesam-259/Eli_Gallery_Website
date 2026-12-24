@@ -73,3 +73,12 @@
 - `README.md` و `docs/` مستندات فارسی
 - `TEST_REPORT.md`، `SECURITY_REPORT.md`، `DECISIONS.md`، `CONTINUE_HERE.md`
 - `GITHUB_PUBLICATION_REPORT.md` گزارش انتشار در GitHub
+
+
+## به‌روزرسانی v1.0.2
+
+- شاخه: `fix/v1.0.2-ledger-offline-hardening` (پایه `53af89855702c2a3151df499a23d57bc3f796971`).
+- دفتر امتیاز lot-based با بدهی، انقضای صحیح، هم‌زمانی کمپین، مرجوعی دقیق‌تر و سیاست سخت‌گیرانه دارایی محلی پیاده‌سازی شد.
+- ۱۴۸ تست PHPUnit محلی موفق (۴ skip مخصوص MySQL)، ۱۱ تست Playwright محلی موفق، Pint و auditها سبز.
+- بسته انتشار `dist/eli-gallery-v1.0.2.zip` پس از merge از `main` ساخته می‌شود؛ بسته‌های v1.0.0/v1.0.1 دست‌نخورده می‌مانند.
+- محدودیت‌ها: پرداخت/OTP واقعی فعال نیست؛ تست شبکه واقعی ایران و هاست واقعی انجام نشده؛ Release/Tag گیت‌هاب فقط در صورت پشتیبانی ابزار ساخته می‌شود.

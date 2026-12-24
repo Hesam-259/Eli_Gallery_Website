@@ -49,7 +49,7 @@ class ProcessCampaignRecipients implements ShouldQueue
     public function handle(SmsManager $sms): void
     {
         $campaign = Campaign::find($this->campaignId);
-        if (! $campaign || in_array($campaign->status, ['draft', 'sent'], true)) {
+        if (! $campaign || in_array($campaign->status, ['draft', 'sent', 'partial', 'failed', 'logged'], true)) {
             return;
         }
         $worker = $this->workerId();
@@ -252,20 +252,62 @@ class ProcessCampaignRecipients implements ShouldQueue
      */
     private function finalize(Campaign $campaign): void
     {
-        $fresh = $campaign->fresh();
-        $delivered = (int) $fresh->sent_count;
-        $logged = (int) $fresh->logged_count;
-        $failed = (int) $fresh->failed_count;
-        $uncertain = (int) $fresh->uncertain_count;
+        DB::transaction(function () use ($campaign) {
+            $fresh = Campaign::whereKey($campaign->id)->lockForUpdate()->first();
+            if (! $fresh || in_array($fresh->status, ['draft', 'sent', 'partial', 'failed', 'logged'], true)) {
+                return;
+            }
 
-        $status = match (true) {
-            $fresh->recipients_count === 0 => 'failed',
-            $delivered > 0 && ($failed + $uncertain + $logged) === 0 => 'sent',
-            $delivered === 0 && $logged > 0 && ($failed + $uncertain) === 0 => 'logged',
-            $delivered > 0 || $logged > 0 => 'partial',
-            default => 'failed',
-        };
+            // Recover expired leases inside the same lock so a dead worker
+            // cannot leave a campaign stuck in processing forever.
+            CampaignRecipient::where('campaign_id', $fresh->id)
+                ->where('status', 'processing')
+                ->where('claimed_at', '<', now()->subMinutes(self::LEASE_MINUTES))
+                ->update([
+                    'status' => 'uncertain',
+                    'error' => 'پردازش کارگر قطع شد و نتیجه ارسال نامشخص است؛ برای جلوگیری از ارسال تکراری دوباره ارسال نشد.',
+                    'sent_at' => now(),
+                    'updated_at' => now(),
+                ]);
 
-        $campaign->update(['status' => $status, 'sent_at' => now()]);
+            // Never finalize while another worker still owns an active claim or
+            // pending work remains. Keep the campaign in processing.
+            $active = CampaignRecipient::where('campaign_id', $fresh->id)
+                ->whereIn('status', ['pending', 'processing'])->exists();
+            if ($active) {
+                if ($fresh->status === 'queued') {
+                    $fresh->update(['status' => 'processing']);
+                }
+
+                return;
+            }
+
+            $counts = CampaignRecipient::where('campaign_id', $fresh->id)
+                ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END) as uncertain, COUNT(*) as total")
+                ->first();
+            $delivered = (int) ($counts->delivered ?? 0);
+            $logged = (int) ($counts->logged ?? 0);
+            $failed = (int) ($counts->failed ?? 0);
+            $uncertain = (int) ($counts->uncertain ?? 0);
+            $total = (int) ($counts->total ?? 0);
+
+            $status = match (true) {
+                $total === 0 => 'failed',
+                $delivered > 0 && ($failed + $uncertain + $logged) === 0 => 'sent',
+                $delivered === 0 && $logged > 0 && ($failed + $uncertain) === 0 => 'logged',
+                $delivered > 0 || $logged > 0 => 'partial',
+                default => 'failed',
+            };
+
+            $fresh->update([
+                'recipients_count' => $total,
+                'sent_count' => $delivered,
+                'logged_count' => $logged,
+                'failed_count' => $failed,
+                'uncertain_count' => $uncertain,
+                'status' => $status,
+                'sent_at' => now(),
+            ]);
+        });
     }
 }

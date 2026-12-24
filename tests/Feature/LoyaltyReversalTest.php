@@ -205,7 +205,7 @@ class LoyaltyReversalTest extends TestCase
         $this->assertSame(0, $loyalty->realBalance($referrer));
     }
 
-    public function test_reversal_never_creates_negative_balance_when_points_were_spent(): void
+    public function test_spent_points_are_clawed_back_as_full_reversal_and_internal_debt(): void
     {
         $user = $this->customer();
         $loyalty = app(LoyaltyService::class);
@@ -218,8 +218,9 @@ class LoyaltyReversalTest extends TestCase
 
         app(OrderService::class)->processRefund($order->fresh(), 'admin', 1, 'بازگشت');
         $this->assertSame(0, $loyalty->realBalance($user));
+        $this->assertSame(200, $loyalty->debt($user));
         $this->assertSame(0, (int) LoyaltyAccount::where('user_id', $user->id)->value('points_balance'));
         $reversal = LoyaltyTransaction::where('order_id', $order->id)->where('type', 'reversal')->firstOrFail();
-        $this->assertSame(0, (int) $reversal->points);
+        $this->assertSame(-200, (int) $reversal->points);
     }
 }

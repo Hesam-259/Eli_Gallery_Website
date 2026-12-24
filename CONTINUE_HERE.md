@@ -1,3 +1,10 @@
+## به‌روزرسانی v1.0.2 (شاخه fix/v1.0.2-ledger-offline-hardening)
+
+- تحویل کدها انجام شد: دفتر lot/debt، انقضا، هم‌زمانی کمپین، مرجوعی، حذف CDN، PWA `eli-v2`، گارد `scripts/scan_cdn_assets.php`، تست‌های جدید و مستندات.
+- مستندات کلیدی: [docs/LOYALTY_LEDGER.md](docs/LOYALTY_LEDGER.md)، [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md)، [HOSTING_REQUIREMENTS.md](HOSTING_REQUIREMENTS.md) (بخش Self-hosted Assets and Iran Connectivity Resilience).
+- گام‌های بعدی: نتیجه CI (MySQL/SQLite + Playwright) را ببینید؛ پس از سبز شدن PR را merge کنید؛ سپس بسته `dist/eli-gallery-v1.0.2.zip` + `.sha256` را از `main` بسازید (v1.0.0/v1.0.1 را بازنویسی نکنید) و در صورت امکان Release/Tag با نام `v1.0.2` بسازید.
+- محدودیت‌ها: پرداخت/پیامک واقعی فعال نیست؛ دسترس‌پذیری واقعی از شبکه ایران تست نشده است؛ سایت کاملاً آفلاین نیست.
+
 # از اینجا ادامه دهید
 
 ## به‌روزرسانی v1.0.1 (شاخه fix/pre-release-audit)

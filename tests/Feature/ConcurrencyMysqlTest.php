@@ -6,13 +6,18 @@ use App\Jobs\ProcessCampaignRecipients;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
 use App\Models\LoyaltyAccount;
+use App\Models\LoyaltyLot;
 use App\Models\LoyaltyTransaction;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\LoyaltyService;
+use App\Services\OrderService;
+use App\Services\SettingsService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Tests\Support\ConcurrentTestSmsManager;
 
 /**
  * True multi-process concurrency tests. They only run against MySQL 8 in CI
@@ -148,5 +153,99 @@ class ConcurrencyMysqlTest extends BaseTestCase
         $this->assertSame('processing', $fresh->status);
         $this->assertSame(1, (int) $fresh->attempts);
         $this->assertContains($fresh->claimed_by, ['worker-a', 'worker-b']);
+    }
+
+    public function test_overlapping_full_campaign_jobs_do_not_finalize_early_or_send_twice(): void
+    {
+        config(['eli.sms.driver' => 'custom-concurrent', 'queue.default' => 'database']);
+        $log = sys_get_temp_dir().'/eli-sms-overlap-'.bin2hex(random_bytes(5));
+        @unlink($log);
+        $user = User::where('mobile', '09120000000')->firstOrFail();
+        $campaign = Campaign::create([
+            'name' => 'هم‌زمانی کامل کمپین', 'channel' => 'sms', 'segment' => 'all',
+            'subject' => 'تست', 'body' => 'تست', 'status' => 'queued',
+        ]);
+        CampaignRecipient::create([
+            'campaign_id' => $campaign->id, 'user_id' => $user->id,
+            'recipient_key' => 'sms:09120000000', 'mobile' => '09120000000', 'channel' => 'sms', 'status' => 'pending',
+        ]);
+        $campaignId = $campaign->id;
+
+        $results = $this->runConcurrent([
+            function () use ($campaignId, $log) {
+                (new ProcessCampaignRecipients($campaignId))->handle(new ConcurrentTestSmsManager($log, 1800));
+
+                return Campaign::find($campaignId)?->status;
+            },
+            function () use ($campaignId, $log) {
+                $deadline = microtime(true) + 8;
+                while (! file_exists($log) && microtime(true) < $deadline) {
+                    usleep(10000);
+                }
+                // Worker A is now inside send(); worker B runs a full second job.
+                (new ProcessCampaignRecipients($campaignId))->handle(new ConcurrentTestSmsManager($log, 0));
+
+                return Campaign::find($campaignId)?->status;
+            },
+        ]);
+
+        $this->assertTrue($results[0]['ok'], json_encode($results[0]));
+        $this->assertTrue($results[1]['ok'], json_encode($results[1]));
+        $this->assertSame('sent', $results[0]['result']);
+        $this->assertSame('processing', $results[1]['result'], 'Worker B must not finalize while A owns the claim');
+
+        $fresh = $campaign->fresh();
+        $this->assertSame('sent', $fresh->status);
+        $this->assertSame(1, (int) $fresh->sent_count);
+        $this->assertSame(0, (int) $fresh->failed_count);
+        $this->assertSame(1, (int) $fresh->recipients_count);
+        $this->assertSame(1, count(array_filter(explode("\n", trim((string) file_get_contents($log))))), 'Exactly one SMS must be sent');
+
+        // Duplicate job after completion has no effect.
+        (new ProcessCampaignRecipients($campaignId))->handle(new ConcurrentTestSmsManager($log, 0));
+        $this->assertSame('sent', $campaign->fresh()->status);
+        $this->assertSame(1, count(array_filter(explode("\n", trim((string) file_get_contents($log))))));
+        @unlink($log);
+    }
+
+    public function test_expiration_and_refund_racing_on_same_lot_never_double_counts(): void
+    {
+        app(SettingsService::class)->set('loyalty_min_redeem_points', 10);
+        app(SettingsService::class)->set('loyalty_points_expiry_days', 30);
+        $user = User::where('mobile', '09120000000')->firstOrFail();
+        $loyalty = app(LoyaltyService::class);
+        $order = Order::create([
+            'order_number' => Order::generateNumber(), 'user_id' => $user->id,
+            'status' => 'payment_confirmed', 'payment_status' => 'paid',
+            'subtotal' => 10000000, 'total' => 10000000, 'is_test_transaction' => false, 'paid_at' => now(),
+        ]);
+        $this->assertSame(100, $loyalty->earnForOrder($order, false));
+        $spend = Order::create([
+            'order_number' => Order::generateNumber(), 'user_id' => $user->id,
+            'status' => 'payment_confirmed', 'payment_status' => 'paid',
+            'subtotal' => 20000000, 'total' => 20000000, 'is_test_transaction' => false, 'paid_at' => now(),
+        ]);
+        $loyalty->redeem($user, 60, 100000, $spend->id, false);
+        $earnTxn = LoyaltyTransaction::where('idempotency_key', 'earn:order:'.$order->id)->firstOrFail();
+        LoyaltyLot::where('source_transaction_id', $earnTxn->id)->update(['expires_at' => now()->subDay()]);
+        $orderId = $order->id;
+
+        $results = $this->runConcurrent([
+            fn () => app(OrderService::class)->processRefund(Order::findOrFail($orderId), 'admin', 1, 'بازگشت هم‌زمان'),
+            fn () => app(LoyaltyService::class)->expirePoints(),
+        ]);
+        $this->assertTrue($results[0]['ok'], json_encode($results[0]));
+        $this->assertTrue($results[1]['ok'], json_encode($results[1]));
+
+        // Ledger starts +100 -60 = 40; full refund/reversal of the unexpired
+        // obligation leaves -60 regardless of which worker wins the race.
+        $this->assertSame(60, $loyalty->debt($user), json_encode($results));
+        $this->assertSame(0, $loyalty->realBalance($user));
+        $signed = LoyaltyTransaction::where('loyalty_account_id', LoyaltyLot::where('source_transaction_id', $earnTxn->id)->value('loyalty_account_id'))
+            ->where('is_test', false)->get()
+            ->sum(fn ($t) => in_array($t->type, ['redeem', 'expire'], true) ? -(int) $t->points : (int) $t->points);
+        $this->assertSame(-60, (int) $signed);
+        $this->assertSame(0, (int) LoyaltyLot::where('is_test', false)->sum('points_remaining'));
+        $this->assertSame(1, LoyaltyTransaction::where('type', 'reversal')->count());
     }
 }

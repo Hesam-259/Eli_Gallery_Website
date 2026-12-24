@@ -43,3 +43,11 @@ PHPUnit: ۱۱۷ تست موفق، ۲ skip، ۷۸۸ assertion. Playwright: ۸ ت�
 - ۱۱۷ تست (۷۸۸ assertion، ۲ skip مخصوص MySQL) با `php artisan test` موفق شد. تست‌های جدید در `tests/Feature/` برای وفاداری/بازگشت وجه، گردش مرجوعی، هم‌زمانی کمپین، تفکیک گزارش‌ها، ایمنی نصب‌کننده، حسابرسی مجوزها و هم‌زمانی MySQL اضافه شدند.
 - **Playwright E2E:** با `npm run build && npx playwright test` اجرا می‌شود (فایل‌های `tests/e2e/` و `playwright.config.ts`). ۸ تست موفق: ۵ viewport (۳۶۰/۳۹۰/۷۶۸/۱۰۲۴/۱۴۴۰)، RTL، سه پوسته، فروشگاه/محصول/سبد، ورود OTP آزمایشی، پروفایل، پشتیبانی با پیوست خصوصی، تسویه‌حساب و پرداخت آزمایشی، پنل مدیر و فرم‌ها؛ بررسی کنسول/شبکه/CSP. سرور تست با SQLite موقت `/tmp/eli_playwright.sqlite` و `OTP_TEST_CODE=123456` اجرا می‌شود. workflow `.github/workflows/browser-tests.yml` در CI آن را اجرا می‌کند.
 - **MySQL واقعی:** workflow `.github/workflows/mysql-tests.yml` (migration/seeds/full reset/re-migrate/import SQL/بررسی schema/تست‌ها + job SQLite) در GitHub Actions با موفقیت اجرا شد (شامل `ConcurrencyMysqlTest`).
+
+
+## v1.0.2
+
+- `php scripts/scan_cdn_assets.php` / `npm run guard:cdn`: اسکن Blade/CSS/JS/manifest/sw و خروج ۱ در صورت وجود منبع اجرایی خارجی.
+- `php artisan test` در SQLite و MySQL 8؛ تست‌های هم‌زمانی MySQL با پردازه‌های مستقل (`ConcurrencyMysqlTest`) شامل overlap کامل Job کمپین و رقابت انقضا/برگشت.
+- Playwright: `tests/e2e/04-local-assets.spec.ts` با بلاک کامل درخواست‌های غیرهم‌مبدأ، ۵ viewport، سه پوسته، مسیرهای مشتری/مدیر، بررسی فونت/تصویر/کنسول/سرریز و تست PWA/آفلاین.
+- upgrade v1.0.1 در CI MySQL با رکوردهای نمونه loyalty و بررسی backfill.

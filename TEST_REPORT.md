@@ -50,3 +50,14 @@
 - 2FA مدیر پیاده‌سازی نشده است.
 - درگاه پرداخت واقعی و SMS واقعی فعال نیستند (عمدی).
 - MySQL 8 در CI اجرا و تایید شد؛ هاست واقعی هنوز اجرا نشده است.
+
+
+## v1.0.2 — نتایج تست‌های جدید
+
+- **PHPUnit محلی SQLite:** `148 passed, 4 skipped, 987 assertions` (۴ skip فقط تست‌های هم‌زمانی MySQL هستند).
+- تست‌های جدید: `LoyaltyDebtTest` (بدهی، بازپرداخت بدهی با درآمد بعدی، برگشت کامل پس از مصرف، FIFO allocation، بازگشت وجه idempotent، referral clawback، جداسازی دفتر آزمایشی)، `LoyaltyExpirationTest` (برداشت جزئی/کامل، چند lot، انقضا پس از برگشت، برگشت پس از انقضا، انقضای امتیاز آزمایشی، عدم مصرف هم‌زمان)، `LoyaltyBackfillTest` (upgrade از رکوردهای v1.0.1)، `ReturnExceptionAndStateTest` (خطای تکراری دقیق، خطای پایگاه داده نامرتبط + log، وضعیت/پرداخت سفارش، تایید/تکمیل idempotent، تغییر وضعیت هم‌زمان)، `AssetPolicyTest` (media_url، HtmlSanitizer، صفحه/بخش/مقاله با تصویر خارجی قدیمی، دستور audit/clear، گارد CDN و manifest/sw).
+- تست‌های هم‌زمانی MySQL در `ConcurrencyMysqlTest`: دو redeem هم‌زمان، claim کمپین، **اجرای هم‌پوشان کامل دو Job کمپین** (worker B نباید زودهنگام نهایی کند؛ ارسال دقیقاً یک بار)، **رقابت انقضا و برگشت** روی یک lot (بدون شمارش مضاعف).
+- **Playwright محلی:** ۸ تست قبلی موفق (۲.۴ دقیقه) + ۳ تست جدید `04-local-assets.spec.ts` موفق (۲.۸ دقیقه): ۵ viewport (۳۶۰/۳۹۰/۷۶۸/۱۰۲۴/۱۴۴۰)، RTL، سه پوسته، مسیرهای ویترین/محصول/سبد/ورود + مشتری (پروفایل/پشتیبانی/سفارش‌ها/تسویه) + مدیر، با بلاک کامل درخواست‌های غیرهم‌مبدأ؛ بررسی فونت Vazirmatn، تصاویر، سرریز افقی، کنسول؛ تست PWA (کش `eli-v2`، حذف `eli-v1`، صفحه آفلاین، عدم کش مسیرهای خصوصی).
+- **CDN scan:** `0 external runtime assets` در ۶۳ فایل.
+- **Composer/npm:** validate معتبر، composer audit بدون مورد، npm audit صفر، `npm ci` و `npm run build` موفق، Pint PASS ۱۸۵ فایل.
+- **CI:** workflowهای `Tests (MySQL 8 + SQLite)` (شامل upgrade از v1.0.1 و import SQL و تست‌های MySQL) و `Browser Tests (Playwright)` روی شاخه/PR اجرا می‌شوند؛ نتیجه نهایی در PR ثبت می‌شود.

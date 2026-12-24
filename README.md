@@ -5,16 +5,17 @@
 
 > **هشدار مهم درباره پرداخت:** در این نسخه فقط **درگاه پرداخت آزمایشی (شبیه‌سازی‌شده)** وجود دارد. هیچ تراکنش واقعی انجام نمی‌شود، همه سفارش‌ها با برچسب «آزمایشی» ثبت می‌شوند و در «درآمد واقعی» گزارش‌ها محاسبه نمی‌شوند. برای فعال‌سازی پرداخت واقعی باید یک آداپتور درگاه جدید نوشته شود.
 
-> **پرداخت واقعی و پیامک واقعی در نسخه ۱.۰.۱ فعال نیستند.** ارسال واقعی پیامک نیازمند تنظیم کلید سرویس‌دهنده است و درگاه پرداخت فقط شبیه‌سازی است.
+> **پرداخت واقعی و پیامک واقعی در نسخه ۱.۰.۲ فعال نیستند.** ارسال واقعی پیامک نیازمند تنظیم کلید سرویس‌دهنده است و درگاه پرداخت فقط شبیه‌سازی است.
 
-## دانلود نسخه تولید (۱.۰.۱)
+## دانلود نسخه تولید (۱.۰.۲)
 
-- **بسته انتشار v1.0.1 (برای استقرار روی هاست اشتراکی):** [dist/eli-gallery-v1.0.1.zip](dist/eli-gallery-v1.0.1.zip)
-- **چک‌سام SHA-256 بسته:** [dist/eli-gallery-v1.0.1.zip.sha256](dist/eli-gallery-v1.0.1.zip.sha256)
-- **یادداشت انتشار:** [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)
+- **بسته انتشار v1.0.2 (برای استقرار روی هاست اشتراکی):** [dist/eli-gallery-v1.0.2.zip](dist/eli-gallery-v1.0.2.zip)
+- **چک‌سام SHA-256 بسته:** [dist/eli-gallery-v1.0.2.zip.sha256](dist/eli-gallery-v1.0.2.zip.sha256)
+- **گزارش نهایی QA v1.0.2:** [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md)
+- **مدل دفتر امتیاز/بدهی و backfill:** [docs/LOYALTY_LEDGER.md](docs/LOYALTY_LEDGER.md)
+- **سیاست دارایی محلی و ایران:** بخش Self-hosted Assets and Iran Connectivity Resilience در [HOSTING_REQUIREMENTS.md](HOSTING_REQUIREMENTS.md)
 - **گزارش رفع باگ‌ها:** [BUG_FIX_REPORT.md](BUG_FIX_REPORT.md)
-- **گزارش نهایی QA:** [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md)
-- **نسخه قبلی (حفظ‌شده برای مقایسه/بازگشت):** [dist/eli-gallery-v1.0.0.zip](dist/eli-gallery-v1.0.0.zip)
+- **نسخه‌های قبلی (حفظ‌شده):** [dist/eli-gallery-v1.0.1.zip](dist/eli-gallery-v1.0.1.zip) و [dist/eli-gallery-v1.0.0.zip](dist/eli-gallery-v1.0.0.zip)
 - **اسکیمای پایگاه داده (MySQL):** [database/install/eli_schema.sql](database/install/eli_schema.sql)
 
 بسته ZIP برای استقرار روی هاست اشتراکی است و شامل `vendor/` و فایل‌های build شده `public/build` است. مخزن سورس برای توسعه، بازبینی و اجرای تست است.
@@ -22,14 +23,14 @@
 برای بررسی سالم بودن بسته پس از دانلود:
 
 ```bash
-sha256sum eli-gallery-v1.0.1.zip
-# خروجی باید برابر با مقدار داخل فایل eli-gallery-v1.0.1.zip.sha256 باشد
+sha256sum eli-gallery-v1.0.2.zip
+# خروجی باید برابر با مقدار داخل فایل eli-gallery-v1.0.2.zip.sha256 باشد
 ```
 
 یا اگر فایل `.sha256` را کنار ZIP دانلود کردید:
 
 ```bash
-sha256sum -c eli-gallery-v1.0.1.zip.sha256
+sha256sum -c eli-gallery-v1.0.2.zip.sha256
 ```
 
 ## لینک‌های مهم

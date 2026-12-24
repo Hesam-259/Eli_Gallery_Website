@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\SettingsService;
+use App\Support\HtmlSanitizer;
 use App\Support\Jalali;
 use App\Support\Persian;
 
@@ -18,13 +19,10 @@ if (! function_exists('media_url')) {
      */
     function media_url(?string $path): string
     {
-        if (! $path) {
+        if (! $path || ! HtmlSanitizer::isLocalMediaUrl($path)) {
             return asset('images/placeholder.svg');
         }
-        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
-            return $path;
-        }
-        $path = ltrim($path, '/');
+        $path = ltrim(trim($path), '/');
         if (str_starts_with($path, 'images/')) {
             return asset($path);
         }

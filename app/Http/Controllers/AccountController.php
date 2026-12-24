@@ -14,6 +14,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class AccountController extends Controller
@@ -93,10 +94,35 @@ class AccountController extends Controller
                 ]);
             });
         } catch (QueryException $e) {
-            throw ValidationException::withMessages(['reason' => 'برای این سفارش قبلا درخواست مرجوعی فعال ثبت شده است.']);
+            if ($this->isDuplicateActiveReturn($e)) {
+                throw ValidationException::withMessages(['reason' => 'برای این سفارش قبلا درخواست مرجوعی فعال ثبت شده است.']);
+            }
+            Log::error('Return request database failure', [
+                'order_id' => $order->id,
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
+            throw $e;
         }
 
         return back()->with('status', 'درخواست مرجوعی شما ثبت شد و توسط پشتیبانی بررسی می‌شود.');
+    }
+
+    /**
+     * Only the known unique active-return conflict is a customer validation
+     * error. Unrelated database errors must propagate (and be logged) instead
+     * of being misreported as a duplicate request.
+     */
+    private function isDuplicateActiveReturn(QueryException $e): bool
+    {
+        $code = (string) $e->getCode();
+        if (! str_starts_with($code, '23')) {
+            return false;
+        }
+        $message = $e->getMessage();
+
+        return str_contains($message, 'return_requests_order_id_active_lock_unique')
+            || str_contains($message, 'return_requests.order_id, return_requests.active_lock');
     }
 
     public function loyalty(Request $request, LoyaltyService $loyalty)
@@ -107,9 +133,10 @@ class AccountController extends Controller
         $transactions = $account->transactions()->limit(50)->get();
         $tiers = LoyaltyTier::where('is_active', true)->orderBy('min_points')->get();
         $balance = $loyalty->realBalance($user);
+        $debt = $loyalty->debt($user);
         $referrals = Referral::where('referrer_id', $user->id)->with('referee')->latest()->get();
 
-        return view('store.account.loyalty', compact('account', 'tier', 'transactions', 'tiers', 'balance', 'referrals'));
+        return view('store.account.loyalty', compact('account', 'tier', 'transactions', 'tiers', 'balance', 'debt', 'referrals'));
     }
 
     public function notifications(Request $request)

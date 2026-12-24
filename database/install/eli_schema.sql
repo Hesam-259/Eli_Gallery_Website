@@ -258,6 +258,17 @@ alter table `campaign_recipients` add `attempts` int unsigned not null default '
 alter table `campaign_recipients` add `claimed_at` timestamp null;
 alter table `campaign_recipients` add `claimed_by` varchar(100) null;
 alter table `campaigns` add `uncertain_count` int unsigned not null default '0';
+create table `loyalty_lots` (`id` bigint unsigned not null auto_increment primary key, `loyalty_account_id` bigint unsigned not null, `source_transaction_id` bigint unsigned not null, `is_test` tinyint(1) not null default '0', `points_original` int unsigned not null default '0', `points_remaining` int unsigned not null default '0', `points_expired` int unsigned not null default '0', `expires_at` timestamp null, `reversed_at` timestamp null, `expired_at` timestamp null, `created_at` timestamp null) default character set utf8mb4 collate 'utf8mb4_unicode_ci' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+alter table `loyalty_lots` add constraint `loyalty_lots_loyalty_account_id_foreign` foreign key (`loyalty_account_id`) references `loyalty_accounts` (`id`) on delete cascade;
+alter table `loyalty_lots` add constraint `loyalty_lots_source_transaction_id_foreign` foreign key (`source_transaction_id`) references `loyalty_transactions` (`id`) on delete cascade;
+alter table `loyalty_lots` add index `loyalty_lots_account_expiry_index`(`loyalty_account_id`, `is_test`, `expires_at`);
+alter table `loyalty_lots` add unique `loyalty_lots_source_transaction_id_unique`(`source_transaction_id`);
+alter table `loyalty_lots` add index `loyalty_lots_is_test_index`(`is_test`);
+alter table `loyalty_lots` add index `loyalty_lots_expires_at_index`(`expires_at`);
+create table `loyalty_allocations` (`id` bigint unsigned not null auto_increment primary key, `loyalty_transaction_id` bigint unsigned not null, `loyalty_lot_id` bigint unsigned not null, `points` int unsigned not null, `created_at` timestamp null) default character set utf8mb4 collate 'utf8mb4_unicode_ci' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+alter table `loyalty_allocations` add constraint `loyalty_allocations_loyalty_transaction_id_foreign` foreign key (`loyalty_transaction_id`) references `loyalty_transactions` (`id`) on delete cascade;
+alter table `loyalty_allocations` add constraint `loyalty_allocations_loyalty_lot_id_foreign` foreign key (`loyalty_lot_id`) references `loyalty_lots` (`id`) on delete cascade;
+alter table `loyalty_allocations` add unique `loyalty_allocations_txn_lot_unique`(`loyalty_transaction_id`, `loyalty_lot_id`);
 
 -- Mark migrations as already run (so /install can complete the setup after this import)
 create table `migrations` (`id` int unsigned not null auto_increment primary key, `migration` varchar(255) not null, `batch` int not null) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -267,11 +278,12 @@ insert into `migrations` (`id`, `migration`, `batch`) values (3, '0001_01_01_000
 insert into `migrations` (`id`, `migration`, `batch`) values (4, '2026_01_01_000100_create_eli_schema', 1);
 insert into `migrations` (`id`, `migration`, `batch`) values (5, '2026_12_24_000200_pre_release_audit_hardening', 1);
 insert into `migrations` (`id`, `migration`, `batch`) values (6, '2026_12_25_000300_final_hardening', 1);
+insert into `migrations` (`id`, `migration`, `batch`) values (7, '2026_12_26_000400_loyalty_lots_and_debt', 1);
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Tables: 63
+-- Tables: 65
 --
 -- Recovery after a partial import: recreate an empty database, or run the DROP block below
 -- (uncomment manually) and import again. The installer will then only seed and create the admin.
--- DROP TABLE IF EXISTS `users`, `password_reset_tokens`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `roles`, `permissions`, `permission_role`, `customer_profiles`, `addresses`, `otp_codes`, `login_events`, `categories`, `brands`, `collections`, `products`, `product_images`, `product_variants`, `attributes`, `attribute_values`, `attribute_value_product`, `collection_product`, `product_tags`, `product_product_tag`, `reviews`, `wishlists`, `recently_viewed`, `search_history`, `carts`, `cart_items`, `shipping_methods`, `orders`, `order_items`, `order_events`, `stock_reservations`, `inventory_movements`, `return_requests`, `payment_attempts`, `coupons`, `coupon_usages`, `loyalty_tiers`, `loyalty_accounts`, `loyalty_transactions`, `referrals`, `gift_cards`, `gift_card_transactions`, `newsletter_subscribers`, `campaigns`, `support_conversations`, `support_messages`, `user_notifications`, `homepage_sections`, `banners`, `pages`, `post_categories`, `posts`, `settings`, `admin_audit_logs`, `order_refunds`, `campaign_recipients`;
+-- DROP TABLE IF EXISTS `users`, `password_reset_tokens`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `roles`, `permissions`, `permission_role`, `customer_profiles`, `addresses`, `otp_codes`, `login_events`, `categories`, `brands`, `collections`, `products`, `product_images`, `product_variants`, `attributes`, `attribute_values`, `attribute_value_product`, `collection_product`, `product_tags`, `product_product_tag`, `reviews`, `wishlists`, `recently_viewed`, `search_history`, `carts`, `cart_items`, `shipping_methods`, `orders`, `order_items`, `order_events`, `stock_reservations`, `inventory_movements`, `return_requests`, `payment_attempts`, `coupons`, `coupon_usages`, `loyalty_tiers`, `loyalty_accounts`, `loyalty_transactions`, `referrals`, `gift_cards`, `gift_card_transactions`, `newsletter_subscribers`, `campaigns`, `support_conversations`, `support_messages`, `user_notifications`, `homepage_sections`, `banners`, `pages`, `post_categories`, `posts`, `settings`, `admin_audit_logs`, `order_refunds`, `campaign_recipients`, `loyalty_lots`, `loyalty_allocations`;
