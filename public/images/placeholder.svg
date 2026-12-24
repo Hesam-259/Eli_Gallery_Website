@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" role="img" aria-label="الی گالری">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EFE4D6"/>
+      <stop offset="1" stop-color="#D9C7B2"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="800" fill="url(#g)"/>
+  <circle cx="300" cy="350" r="110" fill="none" stroke="#7A2E3B" stroke-opacity=".35" stroke-width="2"/>
+  <text x="300" y="380" text-anchor="middle" font-family="serif" font-size="72" fill="#7A2E3B" fill-opacity=".65">E</text>
+  <text x="300" y="520" text-anchor="middle" font-family="sans-serif" font-size="26" fill="#4A3B31">الی گالری</text>
+</svg>
