@@ -9,7 +9,6 @@ use App\Models\Page;
 use App\Models\Post;
 use App\Models\Product;
 use App\Models\Review;
-use Illuminate\Http\Request;
 
 class HomeController extends Controller
 {

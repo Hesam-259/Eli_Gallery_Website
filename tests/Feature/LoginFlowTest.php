@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\Store\Login;
 use App\Models\User;
+use Database\Seeders\CoreSeeder;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -55,7 +56,7 @@ class LoginFlowTest extends TestCase
 
     public function test_admin_account_cannot_login_as_customer(): void
     {
-        $this->seed(\Database\Seeders\CoreSeeder::class);
+        $this->seed(CoreSeeder::class);
         $admin = User::create(['name' => 'Admin', 'email' => 'x@eli.test', 'password' => 'Secret12345!', 'is_admin' => true, 'is_active' => true]);
 
         Livewire::test(Login::class)

@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Support\Jalali;
 use App\Support\Persian;
+use Carbon\Carbon;
 use PHPUnit\Framework\TestCase;
 
 class PersianTest extends TestCase
@@ -46,7 +47,7 @@ class PersianTest extends TestCase
 
     public function test_jalali_format_persian_digits(): void
     {
-        $date = \Carbon\Carbon::create(2024, 3, 20, 10, 30);
+        $date = Carbon::create(2024, 3, 20, 10, 30);
         $this->assertSame('۱۴۰۳/۰۱/۰۱', Jalali::format($date, false));
         $this->assertStringContainsString('فروردین', Jalali::long($date));
     }

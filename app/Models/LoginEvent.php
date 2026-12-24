@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LoginEvent extends Model
 {
@@ -13,5 +14,10 @@ class LoginEvent extends Model
     protected function casts(): array
     {
         return ['created_at' => 'datetime', 'success' => 'boolean'];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 }

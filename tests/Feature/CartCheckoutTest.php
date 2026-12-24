@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Coupon;
+use App\Models\CouponUsage;
 use App\Models\Order;
+use App\Models\OrderEvent;
+use App\Models\PaymentAttempt;
 use App\Models\Product;
 use App\Models\ShippingMethod;
 use App\Models\User;
@@ -129,7 +133,7 @@ class CartCheckoutTest extends TestCase
         $this->assertSame('awaiting_payment', $order->fresh()->status);
 
         // Expire the pending attempt then simulate on a new one: order cancelled, reservation released.
-        \App\Models\PaymentAttempt::whereKey($attempt->id)->update(['status' => 'pending']);
+        PaymentAttempt::whereKey($attempt->id)->update(['status' => 'pending']);
         $this->assertSame('expired', app(PaymentService::class)->simulate($attempt->fresh(), 'expired')['status']);
         $this->assertSame('cancelled', $order->fresh()->status);
         $this->assertSame('unpaid', $order->fresh()->payment_status);
@@ -153,13 +157,13 @@ class CartCheckoutTest extends TestCase
         app(OrderService::class)->cancelUnpaidOrder($order, 'تست لغو');
         $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
         $this->assertSame('cancelled', $order->fresh()->status);
-        $coupon = \App\Models\Coupon::where('code', 'WELCOME10')->first();
+        $coupon = Coupon::where('code', 'WELCOME10')->first();
         $this->assertSame(0, (int) $coupon->fresh()->used_count);
-        $this->assertSame(0, (int) \App\Models\CouponUsage::where('order_id', $order->id)->where('is_test', false)->count());
+        $this->assertSame(0, (int) CouponUsage::where('order_id', $order->id)->where('is_test', false)->count());
         // Repeated cancellation must be harmless.
         app(OrderService::class)->cancelUnpaidOrder($order->fresh(), 'تکرار');
         $this->assertSame('cancelled', $order->fresh()->status);
-        $this->assertSame(1, \App\Models\OrderEvent::where('order_id', $order->id)->where('to_status', 'cancelled')->count());
+        $this->assertSame(1, OrderEvent::where('order_id', $order->id)->where('to_status', 'cancelled')->count());
     }
 
     public function test_payment_gateway_page_and_callback_flow(): void

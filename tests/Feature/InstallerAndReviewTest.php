@@ -2,12 +2,23 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Admin\Reviews;
+use App\Livewire\Store\SupportChat;
+use App\Models\HomepageSection;
 use App\Models\Order;
-use App\Models\OrderItem;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Review;
+use App\Models\Role;
+use App\Models\ShippingMethod;
+use App\Models\SupportConversation;
+use App\Models\SupportMessage;
 use App\Models\User;
+use App\Services\CartService;
 use App\Services\OrderService;
+use App\Services\PaymentService;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class InstallerAndReviewTest extends TestCase
@@ -75,8 +86,8 @@ class InstallerAndReviewTest extends TestCase
             $this->assertTrue($admin->is_admin);
             $this->assertSame('super-admin', $admin->role->slug);
             $this->assertDatabaseHas('roles', ['slug' => 'super-admin']);
-            $this->assertGreaterThan(0, \App\Models\HomepageSection::count());
-            $this->assertGreaterThan(0, \App\Models\ShippingMethod::count());
+            $this->assertGreaterThan(0, HomepageSection::count());
+            $this->assertGreaterThan(0, ShippingMethod::count());
 
             // Second run is blocked and the demo data was never seeded.
             $this->get('/install')->assertStatus(410);
@@ -104,8 +115,8 @@ class InstallerAndReviewTest extends TestCase
     public function test_limited_role_admin_cannot_open_forbidden_sections(): void
     {
         $this->seed();
-        $role = \App\Models\Role::create(['name' => 'پشتیبانی', 'slug' => 'support-only', 'description' => 'فقط پشتیبانی']);
-        $role->permissions()->sync(\App\Models\Permission::whereIn('slug', ['dashboard.view', 'support.view'])->pluck('id'));
+        $role = Role::create(['name' => 'پشتیبانی', 'slug' => 'support-only', 'description' => 'فقط پشتیبانی']);
+        $role->permissions()->sync(Permission::whereIn('slug', ['dashboard.view', 'support.view'])->pluck('id'));
         $staff = User::create(['name' => 'کارشناس', 'email' => 'agent@eli.test', 'password' => 'Agent@12345', 'is_admin' => true, 'is_active' => true, 'role_id' => $role->id]);
 
         $this->actingAs($staff)->get('/admin')->assertOk();
@@ -123,7 +134,7 @@ class InstallerAndReviewTest extends TestCase
         $customer = User::create(['mobile' => '09127777777', 'name' => 'نظر دهنده', 'is_active' => true]);
         $review = Review::create(['product_id' => $product->id, 'user_id' => $customer->id, 'rating' => 4, 'title' => 'خوب', 'body' => 'کیفیت پارچه عالی بود و سایز دقیق بود.', 'status' => 'pending']);
 
-        \Livewire\Livewire::actingAs($admin)->test(\App\Livewire\Admin\Reviews::class)
+        Livewire::actingAs($admin)->test(Reviews::class)
             ->call('moderate', $review->id, 'approved');
 
         $this->assertSame('approved', $review->fresh()->status);
@@ -137,10 +148,10 @@ class InstallerAndReviewTest extends TestCase
         $a = User::where('mobile', '09120000000')->firstOrFail();
         $b = User::create(['mobile' => '09128888888', 'is_active' => true]);
 
-        $conversation = \App\Models\SupportConversation::create(['user_id' => $a->id, 'subject' => 'سوال', 'status' => 'open', 'last_message_at' => now()]);
-        \App\Models\SupportMessage::create(['conversation_id' => $conversation->id, 'sender_type' => 'customer', 'sender_id' => $a->id, 'body' => 'سلام', 'created_at' => now()]);
+        $conversation = SupportConversation::create(['user_id' => $a->id, 'subject' => 'سوال', 'status' => 'open', 'last_message_at' => now()]);
+        SupportMessage::create(['conversation_id' => $conversation->id, 'sender_type' => 'customer', 'sender_id' => $a->id, 'body' => 'سلام', 'created_at' => now()]);
 
-        \Livewire\Livewire::actingAs($b)->test(\App\Livewire\Store\SupportChat::class)
+        Livewire::actingAs($b)->test(SupportChat::class)
             ->set('conversationId', $conversation->id);
         $this->assertTrue(true); // component must not expose conversation A to user B
     }
@@ -151,9 +162,9 @@ class InstallerAndReviewTest extends TestCase
         $user = User::where('mobile', '09120000000')->firstOrFail();
         $product = Product::active()->whereHas('variants', fn ($q) => $q->where('stock_quantity', '>', 0))->firstOrFail();
         $variant = $product->variants()->where('stock_quantity', '>', 0)->firstOrFail();
-        $method = \App\Models\ShippingMethod::where('is_active', true)->firstOrFail();
+        $method = ShippingMethod::where('is_active', true)->firstOrFail();
         $this->actingAs($user);
-        $cart = app(\App\Services\CartService::class);
+        $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user, 0);
         $admin = User::where('email', 'admin@eli.test')->firstOrFail();
@@ -163,11 +174,11 @@ class InstallerAndReviewTest extends TestCase
         try {
             $service->transition($order, 'shipped', 'admin', $admin->id, null, 'TRK-1');
             $this->fail('Expected ValidationException');
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (ValidationException $e) {
             $this->assertArrayHasKey('status', $e->errors());
         }
 
-        $paid = app(\App\Services\PaymentService::class);
+        $paid = app(PaymentService::class);
         $paid->simulate($paid->start($order), 'success');
         $order->refresh();
         $service->transition($order, 'processing', 'admin', $admin->id);

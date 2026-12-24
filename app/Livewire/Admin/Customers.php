@@ -4,12 +4,10 @@ namespace App\Livewire\Admin;
 
 use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\User;
-use App\Models\UserNotification;
 use App\Services\AuditService;
 use App\Services\LoyaltyService;
+use App\Services\NotificationService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -41,7 +39,7 @@ class Customers extends Component
         $this->pointsReason = '';
     }
 
-    public function adjustPoints(LoyaltyService $loyalty, AuditService $audit, \App\Services\NotificationService $notifications): void
+    public function adjustPoints(LoyaltyService $loyalty, AuditService $audit, NotificationService $notifications): void
     {
         $this->authorizeAdmin('customers.manage');
         if (! $this->selectedId) {

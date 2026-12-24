@@ -3,22 +3,21 @@
 namespace App\Livewire\Store;
 
 use App\Services\CartService;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 class CartDrawer extends Component
 {
     #[On('cart-updated')]
-    public function refreshCart(): void
-    {
-    }
+    public function refreshCart(): void {}
 
     public function updateQuantity(int $itemId, int $quantity, CartService $cart): void
     {
         try {
             $cart->updateQuantity($itemId, $quantity);
             $this->dispatch('cart-updated');
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (ValidationException $e) {
             $this->dispatch('toast', message: collect($e->errors())->flatten()->first(), type: 'error');
         }
     }

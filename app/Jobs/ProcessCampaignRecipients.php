@@ -9,18 +9,28 @@ use App\Services\Sms\SmsManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
  * Sends campaign messages in small chunks so shared hosting execution limits
- * are respected. Uses the configured queue (database queue on production) and
- * tracks recipient-level delivery states honestly:
- *   sent     = in-app notification stored
- *   accepted = handed to a real SMTP transport
- *   logged   = mail/SMS driver only wrote to logs (NOT delivered)
- *   failed   = delivery attempt failed
+ * are respected. Recipients are claimed atomically (pending -> processing) with
+ * a lease, attempt counter and worker id before any external delivery.
+ *
+ * Honest recipient states:
+ *   pending    = not attempted yet
+ *   processing = claimed by a worker (lease LEASE_MINUTES)
+ *   sent       = in-app notification stored / SMS accepted by a real provider
+ *   accepted   = handed to a real SMTP transport (final inbox delivery not guaranteed)
+ *   logged     = log/array driver only wrote to logs (NOT delivered)
+ *   failed     = permanent delivery failure (admin may retry)
+ *   uncertain  = worker died or output unknown; never resent automatically because
+ *                the current SMS/SMTP providers do not support idempotency keys.
  */
 class ProcessCampaignRecipients implements ShouldQueue
 {
@@ -30,21 +40,37 @@ class ProcessCampaignRecipients implements ShouldQueue
 
     public const CHUNK = 50;
 
-    public function __construct(public int $campaignId)
-    {
-    }
+    public const LEASE_MINUTES = 15;
+
+    public const MAX_ATTEMPTS = 3;
+
+    public function __construct(public int $campaignId) {}
 
     public function handle(SmsManager $sms): void
     {
         $campaign = Campaign::find($this->campaignId);
-        if (! $campaign) {
+        if (! $campaign || in_array($campaign->status, ['draft', 'sent'], true)) {
             return;
         }
-        if (in_array($campaign->status, ['sent'], true)) {
-            return;
-        }
-
+        $worker = $this->workerId();
         $isSync = config('queue.default') === 'sync';
+
+        // Lease recovery: a worker crash leaves a recipient in processing. The
+        // delivery outcome is unknown and providers have no idempotency key, so
+        // move it to uncertain and never blindly resend it.
+        CampaignRecipient::where('campaign_id', $campaign->id)
+            ->where('status', 'processing')
+            ->where('claimed_at', '<', now()->subMinutes(self::LEASE_MINUTES))
+            ->update([
+                'status' => 'uncertain',
+                'error' => 'پردازش کارگر قطع شد و نتیجه ارسال نامشخص است؛ برای جلوگیری از ارسال تکراری دوباره ارسال نشد.',
+                'sent_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        if ($campaign->status === 'queued') {
+            $campaign->update(['status' => 'processing']);
+        }
 
         do {
             $batch = CampaignRecipient::where('campaign_id', $campaign->id)
@@ -53,109 +79,193 @@ class ProcessCampaignRecipients implements ShouldQueue
                 break;
             }
             foreach ($batch as $recipient) {
-                $this->deliver($campaign, $recipient, $sms);
+                if (! $this->claim($recipient->id, $worker)) {
+                    // Another worker claimed it first: skip, never double-send.
+                    continue;
+                }
+                $recipient = CampaignRecipient::find($recipient->id);
+                if (! $recipient) {
+                    continue;
+                }
+                try {
+                    $this->deliver($campaign, $recipient, $sms, $worker);
+                } catch (\Throwable $e) {
+                    if (! $isSync && $this->isTransient($e) && (int) $recipient->attempts < self::MAX_ATTEMPTS) {
+                        // Transient failure: release the claim and let the queue
+                        // worker retry this job up to tries/MAX_ATTEMPTS.
+                        CampaignRecipient::whereKey($recipient->id)->where('status', 'processing')
+                            ->where('claimed_by', $worker)
+                            ->update([
+                                'status' => 'pending', 'claimed_at' => null, 'claimed_by' => null,
+                                'error' => mb_substr($e->getMessage(), 0, 250), 'updated_at' => now(),
+                            ]);
+                        $this->refreshCounts($campaign);
+                        throw $e;
+                    }
+                    // Permanent failure (or sync run): mark failed, admin can retry later.
+                    CampaignRecipient::whereKey($recipient->id)->where('status', 'processing')
+                        ->where('claimed_by', $worker)
+                        ->update([
+                            'status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 250),
+                            'sent_at' => now(), 'updated_at' => now(),
+                        ]);
+                }
             }
             $this->refreshCounts($campaign);
 
             $remaining = CampaignRecipient::where('campaign_id', $campaign->id)->where('status', 'pending')->exists();
             if ($remaining && ! $isSync) {
                 // Let the database queue worker continue with the next chunk.
-                self::dispatch($campaign->id);
+                // A cache lock prevents duplicate next-chunk jobs from piling up.
+                $dispatched = Cache::lock('campaign-next-chunk:'.$campaign->id, 120)->get(function () use ($campaign) {
+                    self::dispatch($campaign->id);
+
+                    return true;
+                });
+                if (! $dispatched) {
+                    // Another worker already scheduled the next chunk.
+                    return;
+                }
 
                 return;
             }
         } while ($remaining && $isSync);
 
         $this->refreshCounts($campaign);
-        $fresh = $campaign->fresh();
-        $delivered = (int) $fresh->sent_count;
-        $logged = (int) $fresh->logged_count;
-        $failed = (int) $fresh->failed_count;
-
-        $status = $delivered > 0 ? 'sent' : ($logged > 0 ? 'logged' : ($failed > 0 ? 'failed' : 'failed'));
-        $campaign->update([
-            'status' => $status,
-            'recipients_count' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
-            'sent_count' => $delivered,
-            'logged_count' => $logged,
-            'failed_count' => $failed,
-            'sent_at' => now(),
-        ]);
+        $this->finalize($campaign);
     }
 
-    private function deliver(Campaign $campaign, CampaignRecipient $recipient, SmsManager $sms): void
+    /**
+     * Atomically claim one pending recipient. Returns true only for the single
+     * worker whose conditional UPDATE changed the row.
+     */
+    public function claim(int $recipientId, string $worker): bool
+    {
+        $affected = CampaignRecipient::whereKey($recipientId)->where('status', 'pending')->update([
+            'status' => 'processing',
+            'claimed_at' => now(),
+            'claimed_by' => $worker,
+            'attempts' => DB::raw('attempts + 1'),
+            'updated_at' => now(),
+        ]);
+
+        return $affected === 1;
+    }
+
+    protected function isTransient(\Throwable $e): bool
+    {
+        return $e instanceof ConnectionException || $e instanceof TransportExceptionInterface;
+    }
+
+    private function workerId(): string
+    {
+        return (gethostname() ?: 'worker').':'.getmypid().':'.substr(md5((string) microtime(true)), 0, 6);
+    }
+
+    private function deliver(Campaign $campaign, CampaignRecipient $recipient, SmsManager $sms, string $worker): void
     {
         $status = 'failed';
         $error = null;
-        try {
-            if ($campaign->channel === 'in_app') {
-                if (! $recipient->user_id) {
-                    $error = 'کاربر یافت نشد.';
-                } else {
-                    UserNotification::create([
-                        'user_id' => $recipient->user_id,
-                        'title' => $campaign->subject ?: $campaign->name,
-                        'body' => $campaign->body,
-                        'channel' => 'in_app',
-                        'status' => 'sent',
-                    ]);
-                    $status = 'sent';
-                }
-            } elseif ($campaign->channel === 'sms') {
-                $driver = config('eli.sms.driver');
-                if (blank($recipient->mobile)) {
-                    $error = 'شماره موبایل ثبت نشده است.';
-                } elseif (in_array($driver, ['log', 'array'], true)) {
-                    // Report honestly: the log driver did not deliver anything.
-                    $status = 'logged';
-                    $error = 'درایور پیامک آزمایشی است و پیامک واقعی ارسال نشد.';
-                } else {
-                    $ok = $sms->driver()->send($recipient->mobile, ($campaign->subject ? $campaign->subject.' - ' : '').$campaign->body);
-                    $status = $ok ? 'sent' : 'failed';
-                    if (! $ok) {
-                        $error = 'ارسال پیامک ناموفق بود.';
-                    }
-                }
-            } elseif ($campaign->channel === 'email') {
-                if (blank($recipient->email)) {
-                    $error = 'ایمیل ثبت نشده است.';
-                } elseif (config('mail.default') === 'log') {
-                    $status = 'logged';
-                    $error = 'درایور ایمیل log است و ایمیل واقعا تحویل داده نشد.';
-                } else {
-                    $body = $campaign->body;
-                    if ($recipient->unsubscribe_token) {
-                        $body .= "\n\n---\nلغو عضویت از خبرنامه: ".route('newsletter.unsubscribe', $recipient->unsubscribe_token);
-                    }
-                    Mail::raw($body, function ($message) use ($recipient, $campaign) {
-                        $message->to($recipient->email)->subject($campaign->subject ?: $campaign->name);
-                    });
-                    // Accepted by the configured transport; final inbox delivery is not guaranteed.
-                    $status = 'accepted';
+
+        if ($campaign->channel === 'in_app') {
+            if (! $recipient->user_id) {
+                $error = 'کاربر یافت نشد.';
+            } else {
+                UserNotification::create([
+                    'user_id' => $recipient->user_id,
+                    'title' => $campaign->subject ?: $campaign->name,
+                    'body' => $campaign->body,
+                    'channel' => 'in_app',
+                    'status' => 'sent',
+                ]);
+                $status = 'sent';
+            }
+        } elseif ($campaign->channel === 'sms') {
+            $driver = config('eli.sms.driver');
+            if (blank($recipient->mobile)) {
+                $error = 'شماره موبایل ثبت نشده است.';
+            } elseif (in_array($driver, ['log', 'array'], true)) {
+                // Report honestly: the log driver did not deliver anything.
+                $status = 'logged';
+                $error = 'درایور پیامک آزمایشی است و پیامک واقعی ارسال نشد.';
+            } else {
+                $ok = $sms->driver()->send($recipient->mobile, ($campaign->subject ? $campaign->subject.' - ' : '').$campaign->body);
+                $status = $ok ? 'sent' : 'failed';
+                if (! $ok) {
+                    $error = 'ارسال پیامک ناموفق بود.';
                 }
             }
-        } catch (\Throwable $e) {
-            $status = 'failed';
-            $error = mb_substr($e->getMessage(), 0, 250);
+        } elseif ($campaign->channel === 'email') {
+            if (blank($recipient->email)) {
+                $error = 'ایمیل ثبت نشده است.';
+            } elseif (config('mail.default') === 'log') {
+                $status = 'logged';
+                $error = 'درایور ایمیل log است و ایمیل واقعا تحویل داده نشد.';
+            } else {
+                $body = $campaign->body;
+                $unsubscribe = $recipient->unsubscribe_token
+                    ? route('newsletter.unsubscribe', $recipient->unsubscribe_token)
+                    : null;
+                if ($unsubscribe) {
+                    $body .= "\n\n---\nلغو عضویت از خبرنامه: ".$unsubscribe;
+                }
+                Mail::raw($body, function ($message) use ($recipient, $campaign, $unsubscribe) {
+                    $message->to($recipient->email)->subject($campaign->subject ?: $campaign->name);
+                    if ($unsubscribe) {
+                        $message->getHeaders()->addTextHeader('List-Unsubscribe', '<'.$unsubscribe.'>');
+                    }
+                });
+                // Accepted by the configured transport; final inbox delivery is not guaranteed.
+                $status = 'accepted';
+            }
         }
 
-        $recipient->update([
-            'status' => $status,
-            'error' => $error,
-            'sent_at' => now(),
-        ]);
+        // Only update the row if this worker still owns the claim. A stale worker
+        // must never overwrite a newer lease recovery state.
+        CampaignRecipient::whereKey($recipient->id)->where('status', 'processing')
+            ->where('claimed_by', $worker)
+            ->update([
+                'status' => $status,
+                'error' => $error,
+                'sent_at' => now(),
+                'updated_at' => now(),
+            ]);
     }
 
     private function refreshCounts(Campaign $campaign): void
     {
         $counts = CampaignRecipient::where('campaign_id', $campaign->id)
-            ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed")
+            ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END) as uncertain")
             ->first();
         $campaign->update([
             'recipients_count' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
             'sent_count' => (int) ($counts->delivered ?? 0),
             'logged_count' => (int) ($counts->logged ?? 0),
             'failed_count' => (int) ($counts->failed ?? 0),
+            'uncertain_count' => (int) ($counts->uncertain ?? 0),
         ]);
+    }
+
+    /**
+     * Aggregate status is never "sent" when any recipient failed, was only
+     * logged, or has an uncertain outcome.
+     */
+    private function finalize(Campaign $campaign): void
+    {
+        $fresh = $campaign->fresh();
+        $delivered = (int) $fresh->sent_count;
+        $logged = (int) $fresh->logged_count;
+        $failed = (int) $fresh->failed_count;
+        $uncertain = (int) $fresh->uncertain_count;
+
+        $status = match (true) {
+            $fresh->recipients_count === 0 => 'failed',
+            $delivered > 0 && ($failed + $uncertain + $logged) === 0 => 'sent',
+            $delivered === 0 && $logged > 0 && ($failed + $uncertain) === 0 => 'logged',
+            $delivered > 0 || $logged > 0 => 'partial',
+            default => 'failed',
+        };
+
+        $campaign->update(['status' => $status, 'sent_at' => now()]);
     }
 }

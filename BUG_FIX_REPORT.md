@@ -76,3 +76,28 @@
 - `Campaign::$fillable` فیلدهای `failed_count/logged_count` را نداشت؛ اضافه شد.
 - `Admin\Reports` export محصولات فقط `paid_test` را می‌شمرد؛ (گزارش درآمد واقعی جدا از تست است؛ در نسخه بعدی می‌توان گزارش فروش واقعی/تست را تفکیک کرد) — در این نسخه رفتار گزارش‌ها تغییر ساختاری نداده و فقط امنیت CSV اصلاح شد.
 - `SettingsService` کش داخلی داشت و پس از `setMany` باید پاک می‌شد؛ تایید شد که می‌شود (`cache = null`).
+
+### ۱۱. سخت‌سازی نهایی وفاداری، مرجوعی، کمپین، گزارش‌ها و نصب‌کننده (migration `2026_12_25_000300_final_hardening`)
+- **دفتر امتیاز تغییرناپذیر:** ستون‌های `idempotency_key` (یکتا) و `reversal_of_id`؛ بازگشت امتیاز با ردیف منفی `type=reversal` و سقف موجودی؛ موجودی/مادام‌العمر/سطح از دفتر محاسبه می‌شود؛ انقضا idempotent و رد کردن earn بازگشت‌شده؛ بازگشت امتیاز معرفی یک‌بار و بدون پاداش دوباره در لغو/بازگشت وجه کامل.
+- **مرجوعی:** فقط سفارش `delivered` با `delivered_at` داخل `return_window_days` (پیش‌فرض ۷، ۰ غیرفعال)؛ کلید یکتای `(order_id, active_lock)` از مرجوعی فعال هم‌زمان جلوگیری می‌کند؛ رد مرجوعی وضعیت ثبت‌شده `order_status_before` را برمی‌گرداند؛ تکمیل فقط از `approved` مجاز است؛ درخواست ردشده قابل ارسال مجدد است.
+- **کمپین:** claim شرطی اتمیک `pending -> processing`، lease ۱۵ دقیقه، claim کهنه `uncertain` و بدون ارسال خودکار؛ خطای گذرا (`ConnectionException`/`TransportExceptionInterface`) برای retry صف بازگردانده می‌شود؛ خطای دائمی `failed`؛ وضعیت `partial` و `uncertain_count`؛ قفل کش برای تکه بعدی.
+- **گزارش‌ها:** یک منبع داده `reportData()` برای داشبورد و CSV؛ تفکیک واقعی/آزمایشی در سفارش، درآمد، محصول، کوپن، وفاداری و مشتری؛ درآمد واقعی پرداخت‌شده شامل تست/بازگشت‌شده/لغوشده نیست.
+- **نصب‌کننده:** بررسی exit code همه دستورات Artisan؛ mutex غیرمسدودکننده `flock`؛ نوشتن اتمیک قفل + verify پیش از ساخت مدیر؛ پاک‌سازی temp/lock/admin در خطا؛ پیام‌های عمومی.
+
+### ۱۲. باگ‌های پیدا و رفع‌شده در تست مرورگر Playwright
+- **صفحه اصلی escape می‌شد:** `Controller::layout()` متن ویو را به `{{ $slot }}` می‌داد و خروجی به‌صورت `&lt;div&gt;` بود؛ اصلاح به `HtmlString` + تست رگرسیون.
+- **سرریز افقی هدر در ۳۶۰px (۴۸px):** نام متنی برند در موبایل مخفی شد (`hidden sm:block`).
+- **منوی موبایل RTL در عرض ۷۶۸px:** selector `[dir='rtl'] .drawer` روی `.drawer-start` هم اثر می‌گذاشت و drawer بسته داخل viewport می‌آمد؛ با `:not(.drawer-start)` و اصلاح transform/inset رفع شد.
+- **`/admin/logs` خطای ۵۰۰ با رویداد ورود:** رابطه `user()` در `LoginEvent` اضافه شد + تست رگرسیون.
+- **rollback مایگریشن `final_hardening`:** حذف ایندکس `reversal_of_id` پیش از drop column در `down()` اضافه شد.
+
+### ۱۳. تست و ابزار
+- Playwright (`@playwright/test`، `playwright.config.ts`، `tests/e2e/`) و workflow `.github/workflows/browser-tests.yml` اضافه شد.
+- Pint روی ۱۷۴ فایل PASS شد؛ `composer.lock` با `composer update --lock --no-install` همگام شد؛ `npm run build` انجام شد.
+- workflow MySQL گسترش یافت (migration/seeds/rollback/import دستی SQL/بررسی schema و FK + PHPUnit کامل MySQL + job SQLite).
+
+## جمع‌بندی نهایی
+- PHPUnit: **۱۱۷ موفق / ۲ skip / ۷۸۸ assertion**
+- Playwright: **۸ موفق / ۰ خطا**
+- Pint، build، composer validate/audit، npm audit: **موفق**
+- MySQL واقعی و هاست واقعی: **هنوز باید در CI/هاست اجرا شود**

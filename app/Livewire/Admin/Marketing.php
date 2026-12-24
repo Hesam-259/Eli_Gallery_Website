@@ -325,66 +325,94 @@ class Marketing extends Component
     {
         $this->authorizeAdmin('marketing.manage');
         $campaign = Campaign::findOrFail($id);
-        if (in_array($campaign->status, ['sent', 'queued', 'processing'], true)) {
-            $this->campaignResult = $campaign->status === 'sent'
-                ? 'این کمپین قبلا ارسال شده است.'
-                : 'این کمپین در حال ارسال است؛ لطفا منتظر بمانید.';
+        $already = null;
+        $noRecipients = false;
 
-            return;
-        }
+        DB::transaction(function () use ($campaign, &$already, &$noRecipients) {
+            // Row lock serialises concurrent send clicks so only one queue job is
+            // created per campaign state transition.
+            $locked = Campaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if (in_array($locked->status, ['sent', 'queued', 'processing'], true)) {
+                $already = $locked->status === 'sent'
+                    ? 'این کمپین قبلا ارسال شده است.'
+                    : 'این کمپین در حال ارسال است؛ لطفا منتظر بمانید.';
 
-        $recipients = $this->resolveRecipients($campaign);
-        if (empty($recipients)) {
-            $campaign->update(['status' => 'failed', 'recipients_count' => 0, 'sent_count' => 0, 'logged_count' => 0, 'failed_count' => 0, 'sent_at' => now()]);
-            $this->campaignResult = 'هیچ گیرنده واجد شرایطی (با رضایت بازاریابی) برای این کمپین یافت نشد.';
+                return;
+            }
 
-            return;
-        }
+            $recipients = $this->resolveRecipients($locked);
+            if (empty($recipients)) {
+                $locked->update([
+                    'status' => 'failed', 'recipients_count' => 0, 'sent_count' => 0,
+                    'logged_count' => 0, 'failed_count' => 0, 'uncertain_count' => 0, 'sent_at' => now(),
+                ]);
+                $noRecipients = true;
 
-        DB::transaction(function () use ($campaign, $recipients) {
+                return;
+            }
+
             foreach ($recipients as $r) {
                 $row = CampaignRecipient::firstOrCreate(
-                    ['campaign_id' => $campaign->id, 'recipient_key' => $r['key']],
+                    ['campaign_id' => $locked->id, 'recipient_key' => $r['key']],
                     [
                         'user_id' => $r['user_id'] ?? null,
                         'name' => $r['name'] ?? null,
                         'mobile' => $r['mobile'] ?? null,
                         'email' => $r['email'] ?? null,
                         'unsubscribe_token' => $r['token'] ?? null,
-                        'channel' => $campaign->channel,
+                        'channel' => $locked->channel,
                         'status' => 'pending',
                     ]
                 );
-                // Retry only previously failed rows; delivered/logged rows are never resent.
+                // Retry only permanent failures; delivered/logged/uncertain rows are never resent.
                 if ($row->wasRecentlyCreated === false && $row->status === 'failed') {
-                    $row->update(['status' => 'pending', 'error' => null]);
+                    $row->update([
+                        'status' => 'pending', 'error' => null, 'attempts' => 0,
+                        'claimed_at' => null, 'claimed_by' => null,
+                    ]);
                 }
             }
-            $campaign->update([
+            $locked->update([
                 'status' => 'queued',
-                'recipients_count' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
+                'recipients_count' => CampaignRecipient::where('campaign_id', $locked->id)->count(),
                 'sent_count' => 0,
                 'failed_count' => 0,
                 'logged_count' => 0,
+                'uncertain_count' => 0,
                 'sent_at' => null,
             ]);
         });
+
+        if ($already !== null) {
+            $this->campaignResult = $already;
+
+            return;
+        }
+        if ($noRecipients) {
+            $this->campaignResult = 'هیچ گیرنده واجد شرایطی (با رضایت بازاریابی) برای این کمپین یافت نشد.';
+
+            return;
+        }
 
         ProcessCampaignRecipients::dispatch($campaign->id);
 
         $fresh = $campaign->fresh();
         $audit->log('campaign.send', 'Campaign', $id, [
             'status' => $fresh->status, 'recipients' => $fresh->recipients_count,
-            'sent' => $fresh->sent_count, 'logged' => $fresh->logged_count, 'failed' => $fresh->failed_count,
+            'sent' => $fresh->sent_count, 'logged' => $fresh->logged_count,
+            'failed' => $fresh->failed_count, 'uncertain' => $fresh->uncertain_count,
         ]);
         $note = '';
         if ($fresh->logged_count > 0) {
             $note = ' ('.$fresh->logged_count.' مورد فقط در لاگ ثبت شد و واقعا تحویل داده نشد؛ درگاه پیامک/SMTP را تنظیم کنید.)';
         }
+        if ($fresh->uncertain_count > 0) {
+            $note .= ' ('.$fresh->uncertain_count.' مورد به دلیل قطع کارگر نامشخص است و دوباره ارسال نشد.)';
+        }
         if (in_array($fresh->status, ['queued', 'processing'], true)) {
             $this->campaignResult = 'کمپین در صف ارسال قرار گرفت ('.$fresh->recipients_count.' گیرنده). نتیجه نهایی پس از پردازش صف نمایش داده می‌شود.';
         } else {
-            $this->campaignResult = 'نتیجه ارسال: '.$fresh->sent_count.' موفق/تاییدشده، '.$fresh->logged_count.' فقط ثبت در لاگ، '.$fresh->failed_count.' ناموفق از '.$fresh->recipients_count.' گیرنده.'.$note;
+            $this->campaignResult = 'نتیجه ارسال: '.$fresh->sent_count.' موفق/تاییدشده، '.$fresh->logged_count.' فقط ثبت در لاگ، '.$fresh->failed_count.' ناموفق، '.$fresh->uncertain_count.' نامشخص از '.$fresh->recipients_count.' گیرنده.'.$note;
         }
     }
 

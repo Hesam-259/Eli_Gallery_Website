@@ -6,7 +6,6 @@ use App\Livewire\Admin\Orders;
 use App\Models\Order;
 use App\Models\OrderEvent;
 use App\Models\Product;
-use App\Models\Role;
 use App\Models\ShippingMethod;
 use App\Models\User;
 use App\Services\CartService;

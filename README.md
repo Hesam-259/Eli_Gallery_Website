@@ -41,6 +41,7 @@ sha256sum -c eli-gallery-v1.0.1.zip.sha256
 | سازگاری با هاست (SpaceIran/DirectAdmin) | [docs/HOSTING_COMPATIBILITY.md](docs/HOSTING_COMPATIBILITY.md) |
 | پیش‌نیازهای هاست | [docs/HOSTING_REQUIREMENTS.md](docs/HOSTING_REQUIREMENTS.md) |
 | گزارش تست | [TEST_REPORT.md](TEST_REPORT.md) |
+| تست مرورگر | `npm run build && npx playwright test` (Playwright/Chromium؛ جزئیات در [docs/TESTING.md](docs/TESTING.md)) |
 | گزارش امنیتی | [SECURITY_REPORT.md](SECURITY_REPORT.md) |
 | گزارش رفع باگ‌ها | [BUG_FIX_REPORT.md](BUG_FIX_REPORT.md) |
 | گزارش نهایی QA | [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md) |

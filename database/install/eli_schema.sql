@@ -246,6 +246,17 @@ alter table `campaign_recipients` add index `campaign_recipients_campaign_id_sta
 alter table `campaigns` add `failed_count` int unsigned not null default '0';
 alter table `campaigns` add `logged_count` int unsigned not null default '0';
 alter table `customer_profiles` add `marketing_opt_in` tinyint(1) not null default '0';
+alter table `loyalty_transactions` add `idempotency_key` varchar(150) null;
+alter table `loyalty_transactions` add unique `loyalty_transactions_idempotency_key_unique`(`idempotency_key`);
+alter table `loyalty_transactions` add `reversal_of_id` bigint unsigned null;
+alter table `loyalty_transactions` add index `loyalty_transactions_reversal_of_id_index`(`reversal_of_id`);
+alter table `return_requests` add `order_status_before` varchar(30) null;
+alter table `return_requests` add `active_lock` tinyint(1) null;
+alter table `return_requests` add unique `return_requests_order_id_active_lock_unique`(`order_id`, `active_lock`);
+alter table `campaign_recipients` add `attempts` int unsigned not null default '0';
+alter table `campaign_recipients` add `claimed_at` timestamp null;
+alter table `campaign_recipients` add `claimed_by` varchar(100) null;
+alter table `campaigns` add `uncertain_count` int unsigned not null default '0';
 
 -- Mark migrations as already run (so /install can complete the setup after this import)
 create table `migrations` (`id` int unsigned not null auto_increment primary key, `migration` varchar(255) not null, `batch` int not null) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -254,6 +265,7 @@ insert into `migrations` (`id`, `migration`, `batch`) values (2, '0001_01_01_000
 insert into `migrations` (`id`, `migration`, `batch`) values (3, '0001_01_01_000002_create_jobs_table', 1);
 insert into `migrations` (`id`, `migration`, `batch`) values (4, '2026_01_01_000100_create_eli_schema', 1);
 insert into `migrations` (`id`, `migration`, `batch`) values (5, '2026_12_24_000200_pre_release_audit_hardening', 1);
+insert into `migrations` (`id`, `migration`, `batch`) values (6, '2026_12_25_000300_final_hardening', 1);
 
 SET FOREIGN_KEY_CHECKS = 1;
 

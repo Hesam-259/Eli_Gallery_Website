@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Livewire\Admin\Reports;
 use App\Livewire\Store\Catalog;
+use App\Models\Collection;
 use App\Models\NewsletterSubscriber;
 use App\Models\Page;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Models\User;
@@ -153,7 +155,7 @@ class SecurityHardeningTest extends TestCase
         Product::create(['name' => 'محصول گران تست', 'slug' => 'expensive-test', 'price' => 5000000, 'gender' => 'women', 'is_active' => true, 'published_at' => now()]);
         // Give both a variant so the catalog lists them.
         foreach (Product::whereIn('slug', ['cheap-test', 'expensive-test'])->get() as $p) {
-            \App\Models\ProductVariant::create(['product_id' => $p->id, 'sku' => 'SKU-'.$p->id, 'color' => 'مشکی', 'size' => 'M', 'price_adjustment' => 0, 'stock_quantity' => 5, 'is_active' => true]);
+            ProductVariant::create(['product_id' => $p->id, 'sku' => 'SKU-'.$p->id, 'color' => 'مشکی', 'size' => 'M', 'price_adjustment' => 0, 'stock_quantity' => 5, 'is_active' => true]);
         }
 
         Livewire::test(Catalog::class)
@@ -178,7 +180,7 @@ class SecurityHardeningTest extends TestCase
 
         $home = $this->get('/');
         $home->assertOk();
-        $expected = \App\Models\Collection::where('slug', 'autumn-winter')->where('is_active', true)->exists()
+        $expected = Collection::where('slug', 'autumn-winter')->where('is_active', true)->exists()
             ? route('collection.show', 'autumn-winter')
             : route('products.index');
         $home->assertSee($expected, false);

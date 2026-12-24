@@ -17,5 +17,15 @@
 - Persian/Arabic digit normalization in catalog price filter; valid collection link; branded favicon; product JSON-LD price in IRR Rial.
 - MySQL schema generator now emits `ENGINE=InnoDB` and documents DDL partial-import recovery; added GitHub Actions MySQL test workflow.
 
+### Final hardening (v1.0.1)
+- Immutable loyalty ledger with unique `idempotency_key`, compensating `reversal` rows linked by `reversal_of_id`, ledger-based balance/lifetime/tier, idempotent expiry and one-time referral reversal.
+- Return workflow: delivered-only window (`return_window_days`), single active return lock, rejection restores prior status, completion requires approval, rejected requests can be resubmitted.
+- Campaign worker atomic claim/lease, `uncertain` stale claims (never auto-resent), transient retry, permanent `failed`, `partial` status and `uncertain_count`.
+- Reports use one shared data source with real/test separation in dashboard and CSV.
+- Installer exit-code checks, non-blocking lock mutex, atomic lock write + verify, safe cleanup.
+- Security fixes: internal support notes hidden from customer attachment/read paths; verified purchase ignores test orders; missing `LoginEvent::user()` relation fixed.
+- Frontend fixes from browser tests: storefront layout escaping (`HtmlString`), mobile header overflow at 360px, RTL mobile drawer overlay at 768px.
+- Added Playwright E2E suite + workflow (8 tests, 5 viewports, themes, customer/admin flows, CSP/console/network checks) and expanded MySQL workflow; Pint clean; composer lock synchronized without dependency upgrades.
+
 ## [1.0.0] — 2026-12-23
 - Initial public release. See `docs/CHANGELOG.md` for earlier details.

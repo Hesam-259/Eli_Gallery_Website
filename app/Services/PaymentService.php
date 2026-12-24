@@ -40,8 +40,7 @@ class PaymentService
         private InventoryService $inventory,
         private LoyaltyService $loyalty,
         private NotificationService $notifications,
-    ) {
-    }
+    ) {}
 
     public function gateway(): PaymentGateway
     {

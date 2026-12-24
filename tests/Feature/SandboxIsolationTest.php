@@ -6,6 +6,7 @@ use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\GiftCard;
 use App\Models\GiftCardTransaction;
+use App\Models\LoyaltyTransaction;
 use App\Models\Order;
 use App\Models\OrderEvent;
 use App\Models\OrderRefund;
@@ -93,7 +94,7 @@ class SandboxIsolationTest extends TestCase
         $this->assertSame(0, (int) Coupon::where('code', 'WELCOME10')->value('used_count'));
         $this->assertSame(100000, (int) $gift->fresh()->balance);
         $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
-        $this->assertGreaterThan(0, (int) \App\Models\LoyaltyTransaction::where('order_id', $order->id)->where('is_test', true)->count());
+        $this->assertGreaterThan(0, (int) LoyaltyTransaction::where('order_id', $order->id)->where('is_test', true)->count());
 
         // Duplicate callback must not double-apply any side effect.
         $again = app(PaymentService::class)->simulate($attempt->fresh(), 'success');

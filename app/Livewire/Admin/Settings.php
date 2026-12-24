@@ -20,7 +20,7 @@ class Settings extends Component
     private const NUMERIC_KEYS = [
         'low_stock_threshold', 'loyalty_points_per_toman', 'loyalty_point_value_toman',
         'loyalty_min_redeem_points', 'loyalty_points_expiry_days', 'referral_reward_points',
-        'referral_referee_points', 'review_edit_days',
+        'referral_referee_points', 'review_edit_days', 'return_window_days',
     ];
 
     public function mount(SettingsService $settings): void
@@ -54,6 +54,7 @@ class Settings extends Component
             'form.referral_reward_points' => ['required', 'integer', 'min:0', 'max:1000000'],
             'form.referral_referee_points' => ['required', 'integer', 'min:0', 'max:1000000'],
             'form.review_edit_days' => ['required', 'integer', 'min:0', 'max:365'],
+            'form.return_window_days' => ['required', 'integer', 'min:0', 'max:365'],
             'form.maintenance_message' => ['nullable', 'string', 'max:500'],
             'form.google_verification' => ['nullable', 'string', 'max:100'],
             'form.loyalty_enabled' => ['boolean'],

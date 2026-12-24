@@ -168,7 +168,7 @@ class ProductPage extends Component
             return;
         }
         $verified = OrderItem::where('product_id', $this->product->id)
-            ->whereHas('order', fn ($q) => $q->where('user_id', auth()->id())->whereIn('status', ['delivered', 'shipped', 'payment_confirmed', 'processing', 'preparing', 'ready_for_shipment']))
+            ->whereHas('order', fn ($q) => $q->where('user_id', auth()->id())->where('is_test_transaction', false)->whereIn('payment_status', ['paid'])->whereIn('status', ['delivered', 'shipped', 'payment_confirmed', 'processing', 'preparing', 'ready_for_shipment']))
             ->exists();
 
         Review::create([

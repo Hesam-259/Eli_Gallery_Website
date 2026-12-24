@@ -26,8 +26,7 @@ class OrderService
         private ShippingService $shipping,
         private InventoryService $inventory,
         private LoyaltyService $loyalty,
-    ) {
-    }
+    ) {}
 
     /**
      * Place an order from the current cart. All values are recalculated server-side.
@@ -287,8 +286,12 @@ class OrderService
                 }
             }
 
-            // Refund loyalty points (idempotent; test redemptions never touched real points).
+            // Refund redeemed points and reverse earned points/referral reward
+            // (both idempotent; test rows only touch the test ledger).
             $this->loyalty->refundRedemption($order);
+            if ($wasPaid) {
+                $this->loyalty->reverseForOrder($order);
+            }
 
             // Release coupon usage (real usage count decremented, test usage never counted).
             if ($order->coupon_code) {
@@ -389,8 +392,10 @@ class OrderService
                 }
             }
 
-            // Restore redeemed points (real balance for real orders; ledger trace only for test orders).
+            // Restore redeemed points and reverse earned/referral points
+            // (real balance for real orders; test ledger only for test orders).
             $this->loyalty->refundRedemption($order);
+            $this->loyalty->reverseForOrder($order);
 
             OrderRefund::firstOrCreate(
                 ['order_id' => $order->id, 'type' => $type],
@@ -438,13 +443,21 @@ class OrderService
             if (in_array($return->status, ['approved', 'completed'], true)) {
                 return $return;
             }
-            if ($return->status === 'rejected') {
-                throw ValidationException::withMessages(['return' => 'درخواست مرجوعی قبلا رد شده است.']);
+            if ($return->status !== 'pending') {
+                throw ValidationException::withMessages(['return' => 'این درخواست مرجوعی قابل تایید نیست.']);
             }
             $order = Order::whereKey($return->order_id)->lockForUpdate()->first();
-            $return->update(['status' => 'approved']);
-            if ($order && $order->canTransitionTo('return_requested')) {
+            if (! $order) {
+                throw ValidationException::withMessages(['return' => 'سفارش مربوط به این درخواست یافت نشد.']);
+            }
+            $previous = $order->status;
+            $updated = ['status' => 'approved'];
+            if ($order->canTransitionTo('return_requested')) {
+                $updated['order_status_before'] = $previous;
+                $return->update($updated);
                 $this->transition($order, 'return_requested', 'admin', $actorId, 'درخواست مرجوعی تایید شد.');
+            } else {
+                $return->update($updated);
             }
 
             return $return->fresh();
@@ -452,19 +465,26 @@ class OrderService
     }
 
     /**
-     * Reject a return request and restore the order to delivered when needed.
+     * Reject a pending/approved return and restore the exact previous order
+     * status (for example shipped stays shipped instead of becoming delivered).
      */
     public function rejectReturn(ReturnRequest $return, ?int $actorId = null): ReturnRequest
     {
         return DB::transaction(function () use ($return, $actorId) {
             $return = ReturnRequest::whereKey($return->id)->lockForUpdate()->firstOrFail();
+            if ($return->status === 'rejected') {
+                return $return;
+            }
             if ($return->status === 'completed') {
                 throw ValidationException::withMessages(['return' => 'درخواست مرجوعی تکمیل شده و قابل رد نیست.']);
             }
             $order = Order::whereKey($return->order_id)->lockForUpdate()->first();
-            $return->update(['status' => 'rejected']);
-            if ($order && $order->status === 'return_requested' && $order->canTransitionTo('delivered')) {
-                $this->transition($order, 'delivered', 'admin', $actorId, 'درخواست مرجوعی رد شد.');
+            $return->update(['status' => 'rejected', 'admin_note' => 'درخواست مرجوعی رد شد.', 'active_lock' => null]);
+            if ($order && $order->status === 'return_requested') {
+                $restore = $return->order_status_before ?: 'delivered';
+                if (in_array($restore, ['delivered', 'shipped'], true) && $order->canTransitionTo($restore)) {
+                    $this->transition($order, $restore, 'admin', $actorId, 'درخواست مرجوعی رد شد.');
+                }
             }
 
             return $return->fresh();
@@ -472,9 +492,9 @@ class OrderService
     }
 
     /**
-     * Complete a return after the item was physically received and inspected:
-     * updates the return request, transitions the order, records events and
-     * runs the idempotent refund workflow (inventory, gift card, loyalty).
+     * Complete a return after the item was physically received and inspected.
+     * Requires an approved request; stock, gift-card value and loyalty are only
+     * restored here, once, through the idempotent refund workflow.
      */
     public function completeReturn(ReturnRequest $return, ?int $actorId = null): ReturnRequest
     {
@@ -486,26 +506,28 @@ class OrderService
             if ($return->status === 'rejected') {
                 throw ValidationException::withMessages(['return' => 'درخواست مرجوعی رد شده است.']);
             }
+            if ($return->status !== 'approved') {
+                throw ValidationException::withMessages(['return' => 'ابتدا باید درخواست مرجوعی تایید شود.']);
+            }
             $order = Order::whereKey($return->order_id)->lockForUpdate()->first();
-            $return->update(['status' => 'completed']);
+            if (! $order) {
+                throw ValidationException::withMessages(['return' => 'سفارش مربوط به این درخواست یافت نشد.']);
+            }
+            $return->update(['status' => 'completed', 'active_lock' => null]);
 
-            if ($order) {
+            $order->refresh();
+            if (in_array($order->status, ['delivered', 'shipped'], true) && $order->canTransitionTo('return_requested')) {
+                $this->transition($order, 'return_requested', 'admin', $actorId, 'درخواست مرجوعی تایید شد.');
                 $order->refresh();
-                if (in_array($order->status, ['shipped', 'delivered'], true)) {
-                    if ($order->canTransitionTo('return_requested')) {
-                        $this->transition($order, 'return_requested', 'admin', $actorId, 'درخواست مرجوعی تایید شد.');
-                        $order->refresh();
-                    }
-                }
-                if (in_array($order->status, ['shipped', 'delivered', 'return_requested'], true)) {
-                    if ($order->canTransitionTo('returned')) {
-                        $this->transition($order, 'returned', 'admin', $actorId, 'کالای مرجوعی دریافت و بررسی شد.');
-                        $order->refresh();
-                    }
-                }
-                if (in_array($order->status, ['returned', 'refund_pending', 'cancelled'], true)) {
-                    $this->processRefund($order, 'admin', $actorId, 'بازگشت وجه مرجوعی');
-                }
+            }
+            if ($order->status === 'return_requested' && $order->canTransitionTo('returned')) {
+                $this->transition($order, 'returned', 'admin', $actorId, 'کالای مرجوعی دریافت و بررسی شد.');
+                $order->refresh();
+            }
+            if (in_array($order->status, ['returned', 'refund_pending', 'cancelled'], true)) {
+                $this->processRefund($order, 'admin', $actorId, 'بازگشت وجه مرجوعی');
+            } else {
+                throw ValidationException::withMessages(['return' => 'وضعیت سفارش برای تکمیل مرجوعی مناسب نیست.']);
             }
 
             return $return->fresh();

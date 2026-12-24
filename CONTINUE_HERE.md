@@ -2,14 +2,14 @@
 
 ## به‌روزرسانی v1.0.1 (شاخه fix/pre-release-audit)
 
-- کارهای بازبینی v1.0.1 انجام و ۷۸ تست موفق اجرا شد؛ بسته `dist/eli-gallery-v1.0.1.zip` و `.sha256` ساخته شد.
+- کارهای بازبینی نهایی v1.0.1 انجام شد: PHPUnit **۱۱۷ موفق / ۲ skip / ۷۸۸ assertion**، Playwright **۸ موفق**، Pint PASS، build و composer/npm audit موفق، rollback/re-migrate تست شد. بسته نهایی `dist/eli-gallery-v1.0.1.zip` و `.sha256` پس از merge از `main` بازسازی می‌شود.
 - گام‌های بعدی پیشنهادی:
-  1. PR شاخه `fix/pre-release-audit` به `main` را بازبینی و سپس merge کنید (merge خودکار انجام نمی‌شود).
-  2. GitHub Actions workflow `MySQL Integration Tests` را اجرا و نتیجه را بررسی کنید (`.github/workflows/mysql-tests.yml`). هر خطای MySQL را پیش از تولید رفع کنید.
-  3. تست مرورگر (Playwright) در عرض‌های ۳۶۰/۳۹۰/۷۶۸/۱۰۲۴/۱۴۴۰ و سه پوسته انجام دهید (در اجرای فعلی ممکن نبود).
-  4. روی هاست واقعی: `.env` تولیدی، `APP_DEBUG=false`، HTTPS، Document Root به `public`، cron و صف database را تنظیم و نصب را تست کنید.
-  5. پس از اطمینان، Release جدید v1.0.1 را در GitHub با فایل ZIP و SHA-256 بسازید (ابزار این محیط امکان ساخت Release/Tag را نداشت).
+  1. PR شاخه `fix/pre-release-audit` به `main` را بازبینی و سپس merge کنید (merge خودکار انجام نشود).
+  2. GitHub Actions workflowهای `MySQL Integration Tests` (`.github/workflows/mysql-tests.yml`) و `Browser Tests (Playwright)` (`.github/workflows/browser-tests.yml`) را اجرا و تایید کنید؛ MySQL در محیط محلی نبود.
+  3. روی هاست واقعی: `.env` تولیدی، `APP_DEBUG=false`، HTTPS، Document Root به `public`، cron و صف database را تنظیم و نصب را تست کنید.
+  4. پس از اطمینان، Release جدید v1.0.1 را در GitHub با فایل ZIP و SHA-256 بسازید (ابزار این محیط امکان ساخت Release/Tag را نداشت).
 - نکته: درایور پرداخت و پیامک عمداً آزمایشی است؛ درگاه واقعی و OTP واقعی پیاده نشده‌اند.
+- اجرای محلی Playwright: `npm run build && npx playwright test` (برای بار اول `npx playwright install --with-deps chromium`).
 
 
 ## وضعیت فعلی

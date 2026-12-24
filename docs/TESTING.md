@@ -22,13 +22,13 @@ php artisan test
 
 ## آنچه با تست خودکار پوشش داده نشده است
 
-- تست مرورگر واقعی (Playwright) برای بررسی بصری سه پوسته، منوها، درایور سبد خرید، انیمیشن‌ها و PWA.
-- تست کامل فرم‌های پنل مدیر از طریق UI برای همه بخش‌ها (ساخت محصول با تنوع‌ها و آپلود تصویر، انبار، بازاریابی/کمپین، سفارش‌ها و مرجوعی‌ها، محتوا/مقالات) — متدهای سرویس و چند اکشن کلیدی تست شده‌اند، اما همه مسیرهای فرم تست نشده‌اند.
+- تست مرورگر در Safari/Firefox و دستگاه واقعی (Playwright فقط Chromium headless اجرا شد؛ مسیرهای اصلی مشتری و مدیر پوشش داده شد).
+- آپلود تصویر محصول از طریق UI مدیر و بعضی فرم‌های کمپین/محتوا در Playwright پوشش داده نشده‌اند.
 - تست ارسال واقعی پیامک (Kavenegar/FarazSMS) — نیازمند کلید واقعی.
-- تست اجرای migration روی MySQL واقعی — محیط تست SQLite است.
+- تست اجرای migration روی MySQL واقعی — محیط تست محلی SQLite است (workflow MySQL آماده است).
 - تست صف/کرون در محیط هاست.
 - تست بار و امنیت (نفوذ).
-- تست import فایل `database/install/eli_schema.sql` روی MySQL.
+- تست import فایل `database/install/eli_schema.sql` روی MySQL (در workflow MySQL خودکار انجام می‌شود).
 
 ## داده تست
 
@@ -36,8 +36,10 @@ php artisan test
 
 ## نتیجه آخرین اجرا
 
-۴۴ تست، ۱۹۲ assertion، همه موفق. جزئیات در [TEST_REPORT.md](../TEST_REPORT.md).
+PHPUnit: ۱۱۷ تست موفق، ۲ skip، ۷۸۸ assertion. Playwright: ۸ تست موفق. Pint: ۱۷۴ فایل PASS. جزئیات در [TEST_REPORT.md](../TEST_REPORT.md).
 
 ## به‌روزرسانی v1.0.1
 
-- ۷۸ تست (۴۸۰ assertion) با `php artisan test` موفق شد. تست‌های جدید در `tests/Feature/` برای RBAC، حریم خصوصی سفارش، sandbox، مرجوعی/بازگشت وجه، ارسال/سبد، CRUD امن مدیر، سخت‌سازی امنیتی و کمپین‌ها اضافه شدند. تست MySQL واقعی و مرورگر (Playwright) هنوز اجرا نشده و باید پیش از استقرار انجام شود.
+- ۱۱۷ تست (۷۸۸ assertion، ۲ skip مخصوص MySQL) با `php artisan test` موفق شد. تست‌های جدید در `tests/Feature/` برای وفاداری/بازگشت وجه، گردش مرجوعی، هم‌زمانی کمپین، تفکیک گزارش‌ها، ایمنی نصب‌کننده، حسابرسی مجوزها و هم‌زمانی MySQL اضافه شدند.
+- **Playwright E2E:** با `npm run build && npx playwright test` اجرا می‌شود (فایل‌های `tests/e2e/` و `playwright.config.ts`). ۸ تست موفق: ۵ viewport (۳۶۰/۳۹۰/۷۶۸/۱۰۲۴/۱۴۴۰)، RTL، سه پوسته، فروشگاه/محصول/سبد، ورود OTP آزمایشی، پروفایل، پشتیبانی با پیوست خصوصی، تسویه‌حساب و پرداخت آزمایشی، پنل مدیر و فرم‌ها؛ بررسی کنسول/شبکه/CSP. سرور تست با SQLite موقت `/tmp/eli_playwright.sqlite` و `OTP_TEST_CODE=123456` اجرا می‌شود. workflow `.github/workflows/browser-tests.yml` در CI آن را اجرا می‌کند.
+- **MySQL واقعی:** workflow `.github/workflows/mysql-tests.yml` (migration/seeds/rollback/import SQL/بررسی schema/تست‌ها + job SQLite) آماده است ولی در محیط محلی MySQL نبود؛ باید در GitHub Actions اجرا و تایید شود.

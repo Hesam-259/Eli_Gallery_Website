@@ -43,3 +43,8 @@ Thumbs.db
 *.jks
 id_rsa*
 id_ed25519*
+
+# Playwright artifacts
+/playwright-report
+/test-results
+/playwright/.cache

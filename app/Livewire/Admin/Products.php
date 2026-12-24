@@ -6,6 +6,7 @@ use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Services\AuditService;
 use App\Services\InventoryService;
@@ -130,7 +131,7 @@ class Products extends Component
     public function removeImage(int $imageId, MediaService $media): void
     {
         $this->authorizeAdmin('products.manage');
-        $image = \App\Models\ProductImage::find($imageId);
+        $image = ProductImage::find($imageId);
         if ($image) {
             $path = $image->path;
             DB::transaction(fn () => $image->delete());
@@ -216,7 +217,7 @@ class Products extends Component
 
         $storedPaths = [];
         try {
-            $product = DB::transaction(function () use ($validated, $form, $variantRows, $newImages, $editingId, $inventory, $media, &$storedPaths) {
+            $product = DB::transaction(function () use ($form, $variantRows, $newImages, $editingId, $inventory, $media, &$storedPaths) {
                 $slug = trim((string) ($form['slug'] ?? '')) ?: (Str::slug($form['name']) ?: 'product');
                 if ($slug === 'product' || Product::where('slug', $slug)->when($editingId, fn ($q) => $q->where('id', '!=', $editingId))->exists()) {
                     $slug .= '-'.Str::lower(Str::random(5));

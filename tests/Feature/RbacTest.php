@@ -12,7 +12,7 @@ use App\Livewire\Admin\Reviews;
 use App\Livewire\Admin\Settings;
 use App\Livewire\Admin\Staff;
 use App\Livewire\Admin\Support;
-use App\Models\Order;
+use App\Models\AdminAuditLog;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\ShippingMethod;
@@ -21,7 +21,6 @@ use App\Models\User;
 use App\Services\CartService;
 use App\Services\OrderService;
 use Livewire\Livewire;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class RbacTest extends TestCase
@@ -100,7 +99,7 @@ class RbacTest extends TestCase
         $this->assertForbidden(fn () => Livewire::actingAs($analyst)->test(Content::class)->call('create'), 'content.create');
         $this->assertForbidden(fn () => Livewire::actingAs($analyst)->test(Reviews::class)->call('moderate', 1, 'approved'), 'reviews.moderate');
 
-        $this->assertSame(0, \App\Models\AdminAuditLog::count());
+        $this->assertSame(0, AdminAuditLog::count());
     }
 
     public function test_super_admin_can_still_mutate(): void

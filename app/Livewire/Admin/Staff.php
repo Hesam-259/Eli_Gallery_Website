@@ -7,6 +7,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditService;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -16,6 +17,7 @@ use Livewire\Component;
 class Staff extends Component
 {
     use AuthorizesAdmin;
+
     public bool $showForm = false;
 
     public ?int $editingId = null;
@@ -99,7 +101,7 @@ class Staff extends Component
         }
         $admin->update(['is_active' => ! $admin->is_active]);
         if (! $admin->is_active) {
-            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $admin->id)->delete();
+            DB::table('sessions')->where('user_id', $admin->id)->delete();
         }
         $audit->log('admin.toggle_active', 'User', $admin->id, ['is_active' => $admin->is_active]);
     }

@@ -6,6 +6,8 @@ use App\Models\AdminAuditLog;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\ReturnRequest;
+use App\Models\Review;
 use App\Models\SupportConversation;
 use App\Models\User;
 use Livewire\Attributes\Layout;
@@ -33,8 +35,8 @@ class Dashboard extends Component
             'low_stock' => ProductVariant::where('is_active', true)->whereColumn('stock_quantity', '<=', 'reserved_quantity')->orWhere(fn ($q) => $q->where('is_active', true)->where('stock_quantity', '<=', (int) setting('low_stock_threshold', 3)))->count(),
             'pending_orders' => Order::whereIn('status', ['awaiting_payment', 'payment_confirmed', 'processing', 'preparing', 'ready_for_shipment'])->count(),
             'open_support' => SupportConversation::whereIn('status', ['open', 'pending'])->count(),
-            'return_requests' => \App\Models\ReturnRequest::where('status', 'pending')->count(),
-            'pending_reviews' => \App\Models\Review::where('status', 'pending')->count(),
+            'return_requests' => ReturnRequest::where('status', 'pending')->count(),
+            'pending_reviews' => Review::where('status', 'pending')->count(),
         ];
 
         $statusCounts = Order::selectRaw('status, count(*) as c')->groupBy('status')->pluck('c', 'status');

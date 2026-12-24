@@ -3,7 +3,6 @@
 namespace App\Livewire\Admin;
 
 use App\Livewire\Concerns\AuthorizesAdmin;
-use App\Models\Product;
 use App\Models\Review;
 use App\Services\AuditService;
 use Livewire\Attributes\Layout;

@@ -9,6 +9,7 @@ use App\Services\AuditService;
 use App\Services\MediaService;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -82,7 +83,7 @@ class Support extends Component
         if ($this->attachment) {
             try {
                 $file = $media->storeAttachment($this->attachment);
-            } catch (\Illuminate\Validation\ValidationException $e) {
+            } catch (ValidationException $e) {
                 $this->addError('attachment', collect($e->errors())->flatten()->first());
 
                 return;

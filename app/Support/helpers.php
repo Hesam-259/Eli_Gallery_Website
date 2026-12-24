@@ -1,6 +1,8 @@
 <?php
 
 use App\Services\SettingsService;
+use App\Support\Jalali;
+use App\Support\Persian;
 
 if (! function_exists('setting')) {
     function setting(string $key, mixed $default = null): mixed
@@ -34,13 +36,13 @@ if (! function_exists('media_url')) {
 if (! function_exists('toman')) {
     function toman(int|float|string|null $amount): string
     {
-        return \App\Support\Persian::price($amount);
+        return Persian::price($amount);
     }
 }
 
 if (! function_exists('jalali')) {
     function jalali(?DateTimeInterface $date, bool $withTime = false): string
     {
-        return \App\Support\Jalali::format($date, $withTime);
+        return Jalali::format($date, $withTime);
     }
 }

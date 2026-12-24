@@ -6,6 +6,7 @@ use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Services\MediaService;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -64,7 +65,7 @@ class SupportChat extends Component
         if ($this->attachment) {
             try {
                 $file = $media->storeAttachment($this->attachment);
-            } catch (\Illuminate\Validation\ValidationException $e) {
+            } catch (ValidationException $e) {
                 $this->addError('attachment', collect($e->errors())->flatten()->first());
                 $this->attachment = null;
 
@@ -89,7 +90,8 @@ class SupportChat extends Component
 
     public function attachmentUrl(int $messageId): ?string
     {
-        $message = SupportMessage::whereHas('conversation', fn ($q) => $q->where('user_id', auth()->id()))->find($messageId);
+        $message = SupportMessage::whereHas('conversation', fn ($q) => $q->where('user_id', auth()->id()))
+            ->where('is_internal_note', false)->find($messageId);
         if (! $message || ! $message->attachment_path) {
             return null;
         }
@@ -110,7 +112,8 @@ class SupportChat extends Component
     private function markAdminMessagesRead(): void
     {
         if ($this->conversationId) {
-            SupportMessage::where('conversation_id', $this->conversationId)->where('sender_type', 'admin')->where('is_read', false)->update(['is_read' => true]);
+            SupportMessage::where('conversation_id', $this->conversationId)->where('sender_type', 'admin')
+                ->where('is_internal_note', false)->where('is_read', false)->update(['is_read' => true]);
         }
     }
 

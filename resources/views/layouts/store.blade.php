@@ -101,7 +101,7 @@
                 </button>
                 <a href="{{ route('home') }}" class="flex items-center gap-2.5 no-underline" aria-label="{{ $storeName }}">
                     <span class="w-10 h-10 rounded-full grid place-items-center font-bold text-lg" style="background: var(--accent); color: var(--accent-ink); font-family: var(--font-serif)">E</span>
-                    <span class="leading-tight">
+                    <span class="leading-tight hidden sm:block">
                         <span class="block font-bold text-[1.05rem] tracking-tight" style="color: var(--ink)">{{ setting('logo_text', 'الی گالری') }}</span>
                         <span class="block text-[9px] tracking-[.32em]" style="color: var(--muted); font-family: var(--font-serif)">{{ setting('logo_english', 'ELI GALLERY') }}</span>
                     </span>

@@ -1,12 +1,14 @@
 <?php
 
+use Illuminate\Contracts\Console\Kernel;
+
 // One-off helper: render migrations as MySQL DDL without a live MySQL server.
 // Usage: php scripts/gen_mysql_schema.php
 
 require __DIR__.'/../vendor/autoload.php';
 
 $app = require __DIR__.'/../bootstrap/app.php';
-$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$app->make(Kernel::class)->bootstrap();
 
 config(['database.default' => 'mysql']);
 
@@ -79,7 +81,7 @@ $out .= "\nSET FOREIGN_KEY_CHECKS = 1;\n\n";
 $out .= "-- Tables: {$tables}\n";
 $out .= "--\n-- Recovery after a partial import: recreate an empty database, or run the DROP block below\n";
 $out .= "-- (uncomment manually) and import again. The installer will then only seed and create the admin.\n";
-$out .= "-- DROP TABLE IF EXISTS ".implode(', ', array_map(fn ($line) => preg_match('/create table `([^`]+)`/i', $line, $m) ? '`'.$m[1].'`' : '', $createdTables)).";\n";
+$out .= '-- DROP TABLE IF EXISTS '.implode(', ', array_map(fn ($line) => preg_match('/create table `([^`]+)`/i', $line, $m) ? '`'.$m[1].'`' : '', $createdTables)).";\n";
 
 @mkdir(__DIR__.'/../database/install', 0755, true);
 file_put_contents(__DIR__.'/../database/install/eli_schema.sql', $out);

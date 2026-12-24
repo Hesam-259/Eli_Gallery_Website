@@ -4,7 +4,6 @@ namespace App\Livewire\Store;
 
 use App\Models\Address;
 use App\Support\Persian;
-use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 

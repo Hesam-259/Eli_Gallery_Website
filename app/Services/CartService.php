@@ -9,6 +9,7 @@ use App\Models\GiftCard;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,8 +21,7 @@ class CartService
         private DiscountService $discounts,
         private ShippingService $shipping,
         private LoyaltyService $loyalty,
-    ) {
-    }
+    ) {}
 
     public function sessionKey(): string
     {
@@ -85,6 +85,7 @@ class CartService
                     $max = $this->maxQuantityFor($product, $variant);
                     if ($max <= 0) {
                         $warnings[] = '«'.$product->name.'» موجود نیست و از سبد خرید حذف شد.';
+
                         continue;
                     }
                     $existing->update(['quantity' => min($max, (int) $existing->quantity + $quantity)]);
@@ -332,7 +333,7 @@ class CartService
     /**
      * Human readable issues for cart lines that became unavailable after being added.
      *
-     * @param  \Illuminate\Support\Collection<int, CartItem>  $items
+     * @param  Collection<int, CartItem>  $items
      * @return array<int, string>
      */
     public function issues($items): array

@@ -51,9 +51,7 @@ class ArraySmsSender implements SmsSender
 
 class KavenegarSmsSender implements SmsSender
 {
-    public function __construct(private array $config)
-    {
-    }
+    public function __construct(private array $config) {}
 
     public function send(string $mobile, string $message): bool
     {
@@ -81,9 +79,7 @@ class KavenegarSmsSender implements SmsSender
 
 class FarazSmsSender implements SmsSender
 {
-    public function __construct(private array $config)
-    {
-    }
+    public function __construct(private array $config) {}
 
     public function send(string $mobile, string $message): bool
     {

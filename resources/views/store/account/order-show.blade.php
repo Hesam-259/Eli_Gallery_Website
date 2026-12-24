@@ -77,14 +77,22 @@
                     </ol>
                 </section>
 
-                @if (in_array($order->status, ['delivered', 'shipped'], true))
+                @php
+                    $returnWindow = (int) setting('return_window_days', 7);
+                    $latestReturn = $order->returnRequests->sortByDesc('id')->first();
+                    $activeReturn = $order->returnRequests->whereIn('status', ['pending', 'approved', 'completed'])->first();
+                    $returnDeadline = $order->delivered_at ? $order->delivered_at->copy()->addDays($returnWindow)->endOfDay() : null;
+                    $canRequestReturn = $order->status === 'delivered' && $returnDeadline && $returnWindow > 0 && now()->lte($returnDeadline) && ! $activeReturn;
+                @endphp
+                @if (in_array($order->status, ['delivered', 'shipped', 'return_requested', 'returned', 'refunded'], true))
                     <section class="panel">
                         <h2 class="font-semibold mb-3">درخواست مرجوعی</h2>
-                        @php $existingReturn = $order->returnRequests->first(); @endphp
-                        @if ($existingReturn)
-                            <p class="text-sm">وضعیت درخواست مرجوعی: <span class="badge badge-soft">{{ ['pending' => 'در حال بررسی', 'approved' => 'تایید شده', 'rejected' => 'رد شده', 'completed' => 'انجام شده'][$existingReturn->status] ?? $existingReturn->status }}</span></p>
-                            @if ($existingReturn->admin_note)<p class="text-xs muted mt-2">{{ $existingReturn->admin_note }}</p>@endif
-                        @else
+                        @if ($latestReturn)
+                            <p class="text-sm">وضعیت آخرین درخواست مرجوعی: <span class="badge badge-soft">{{ \App\Models\ReturnRequest::STATUSES[$latestReturn->status] ?? $latestReturn->status }}</span></p>
+                            @if ($latestReturn->admin_note)<p class="text-xs muted mt-2">{{ $latestReturn->admin_note }}</p>@endif
+                        @endif
+                        @if ($canRequestReturn)
+                            <p class="text-xs muted my-3">مهلت ثبت مرجوعی تا {{ jalali($returnDeadline, true) }} است (تا {{ \App\Support\Persian::digits($returnWindow) }} روز پس از تحویل).</p>
                             <form method="POST" action="{{ route('account.orders.return', $order) }}" class="space-y-3">
                                 @csrf
                                 <label for="return-reason" class="label">دلیل مرجوعی</label>
@@ -92,6 +100,10 @@
                                 @error('reason') <p class="error-text">{{ $message }}</p> @enderror
                                 <button type="submit" class="btn btn-outline btn-sm">ثبت درخواست مرجوعی</button>
                             </form>
+                        @elseif ($order->status === 'shipped')
+                            <p class="text-xs muted mt-2">ثبت درخواست مرجوعی فقط پس از تحویل سفارش ممکن است.</p>
+                        @elseif (! $activeReturn && $order->status === 'delivered' && $returnWindow > 0 && $returnDeadline && now()->gt($returnDeadline))
+                            <p class="text-xs muted mt-2">مهلت مرجوعی پس از تحویل به پایان رسیده است.</p>
                         @endif
                     </section>
                 @endif

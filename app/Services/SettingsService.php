@@ -45,6 +45,7 @@ class SettingsService
         'referral_reward_points' => 150,
         'referral_referee_points' => 50,
         'review_edit_days' => 7,
+        'return_window_days' => 7,
         'low_stock_threshold' => 3,
         'maintenance_message' => 'فروشگاه به‌زودی باز می‌گردد.',
         'seo_description' => 'الی گالری؛ فروشگاه آنلاین پوشاک و استایل زنانه و مردانه با انتخاب‌هایی خاص و باکیفیت.',
@@ -60,7 +61,7 @@ class SettingsService
         'store_name', 'support_phone', 'support_email', 'support_hours', 'store_address',
         'currency_label', 'digit_style', 'low_stock_threshold', 'loyalty_points_per_toman',
         'loyalty_point_value_toman', 'loyalty_min_redeem_points', 'loyalty_points_expiry_days',
-        'referral_reward_points', 'referral_referee_points', 'review_edit_days',
+        'referral_reward_points', 'referral_referee_points', 'review_edit_days', 'return_window_days',
         'maintenance_message', 'google_verification', 'loyalty_enabled', 'store_closed',
     ];
 

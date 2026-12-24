@@ -11,7 +11,6 @@ use App\Models\PostCategory;
 use App\Services\AuditService;
 use App\Services\MediaService;
 use App\Support\HtmlSanitizer;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
