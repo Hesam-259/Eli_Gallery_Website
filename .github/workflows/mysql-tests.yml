@@ -160,8 +160,8 @@ jobs:
           test "$(SQL "SELECT COUNT(*) FROM users;")" = "2"
           test "$(SQL "SELECT CONCAT(total,':',subtotal,':',discount_total,':',gift_card_amount,':',status,':',payment_status) FROM orders WHERE order_number='ELI-UPGRADE-1';")" = "1230000:1300000:15000:50000:delivered:paid"
           test "$(SQL "SELECT first_name FROM customer_profiles WHERE user_id=(SELECT id FROM users WHERE mobile='09129990001');")" = "سارا"
-          test "$(SQL "SELECT COUNT(*) FROM settings WHERE `key` LIKE 'loyalty\_%' OR `key` LIKE 'referral\_%';")" = "0"
-          test "$(SQL "SELECT COUNT(*) FROM settings WHERE `key`='store_name';")" = "1"
+          test "$(SQL "SELECT COUNT(*) FROM settings WHERE settings.key LIKE 'loyalty\_%' OR settings.key LIKE 'referral\_%';")" = "0"
+          test "$(SQL "SELECT COUNT(*) FROM settings WHERE settings.key='store_name';")" = "1"
 
       - name: Import generated SQL schema into an empty database
         run: |
