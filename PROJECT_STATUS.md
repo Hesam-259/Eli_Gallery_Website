@@ -5,6 +5,15 @@
 **شاخه کاری:** `freebuff/fab7557524e843e0c745b062`
 **محیط توسعه/تست:** PHP 8.4.23 CLI، SQLite حافظه‌ای برای تست‌ها، Vite 8.4.5
 
+## انتشار در GitHub
+
+- مخزن: https://github.com/Hesam-259/Eli_Gallery_Website (عمومی)
+- شاخه پیش‌فرض/انتشار: `main`
+- Commit انتشار: `8832b413e340048a9da3c3d0da94cbb89a0c494a` — «release: publish Eli Gallery v1.0.0»
+- Push و وجود فایل‌ها روی GitHub تایید شد (جزئیات در [GITHUB_PUBLICATION_REPORT.md](GITHUB_PUBLICATION_REPORT.md)).
+- GitHub Release و Tag `v1.0.0` ساخته نشد، چون ابزار یکپارچه GitHub در این محیط امکان ساخت Release/Tag ندارد. بسته انتشار روی `dist/eli-gallery-v1.0.0.zip` موجود است و باید Release دستی از صفحه Releases ساخته شود.
+- تست‌ها در زمان انتشار دوباره اجرا شد: ۴۴ تست موفق، ۱۹۲ assertion.
+
 ## خلاصه
 
 پلتفرم کامل فروشگاهی الی گالری با Laravel 13، Livewire 4، Blade و Tailwind 4 ساخته شده و ۴۴ تست خودکار (۱۹۲ assertion) موفق‌اند. بسته انتشار آماده تولید (`vendor` + `public/build`) ساخته شده است. محدودیت‌های اصلی: درگاه پرداخت فقط آزمایشی است، ارسال واقعی پیامک نیازمند کلید سرویس‌دهنده است، و پروژه روی MySQL واقعی و هاست اشتراکی واقعی اجرا و تست نشده است.
@@ -52,6 +61,8 @@
 ## فایل‌های کلیدی
 
 - `dist/eli-gallery-v1.0.0.zip` بسته انتشار
+- `dist/eli-gallery-v1.0.0.zip.sha256` چک‌سام SHA-256
 - `database/install/eli_schema.sql` فایل SQL
 - `README.md` و `docs/` مستندات فارسی
 - `TEST_REPORT.md`، `SECURITY_REPORT.md`، `DECISIONS.md`، `CONTINUE_HERE.md`
+- `GITHUB_PUBLICATION_REPORT.md` گزارش انتشار در GitHub
