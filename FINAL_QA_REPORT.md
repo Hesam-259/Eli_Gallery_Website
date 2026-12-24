@@ -2,6 +2,8 @@
 
 **پایه:** `9bd759e9bd4068e247c5d5aa3bf4ba9ca6fd7e8d` (v1.0.0)
 **شاخه:** `fix/pre-release-audit` / PR #1
+**Commit نهایی PR:** `55b448f7a7cf9b2044c98d2d60586427053d727c`
+**Merge commit در main:** `6377ad96362ae2903ddcc0bf2118c3c6b1519815`
 
 ## نتیجه اجرای بررسی‌ها
 
@@ -15,8 +17,8 @@
 | آسیب‌پذیری JS | `npm audit` | **۰ آسیب‌پذیری** |
 | Pint | `vendor/bin/pint --test` | **PASS — ۱۷۴ فایل** |
 | Migration / rollback / re-migrate | SQLite موقت + MySQL 8 در CI | `migrate:fresh --seed`، `migrate:reset` کامل، `migrate` و `db:seed` در هر دو SQLite و MySQL موفق |
-| MySQL 8 واقعی | GitHub Actions | **موفق** — اجرای کامل `.github/workflows/mysql-tests.yml` (migration/seed، full reset/re-migrate، import دستی `eli_schema.sql`، بررسی جدول‌ها/ستون‌ها/ایندکس‌ها/FK، PHPUnit کامل روی MySQL 8 + job SQLite): https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745948 |
-| Playwright در CI | GitHub Actions | **موفق** — `.github/workflows/browser-tests.yml`: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745912 |
+| MySQL 8 واقعی | GitHub Actions | **موفق** — اجرای کامل `.github/workflows/mysql-tests.yml` (migration/seed، full reset/re-migrate، import دستی `eli_schema.sql`، بررسی جدول‌ها/ستون‌ها/ایندکس‌ها/FK، PHPUnit کامل روی MySQL 8 + job SQLite): https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51580720223 |
+| Playwright در CI | GitHub Actions | **موفق** — `.github/workflows/browser-tests.yml`: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51580720229 |
 | دیپلوی واقعی هاست اشتراکی | — | انجام نشد (نیازمند هاست واقعی) |
 
 ## پوشش تست‌های جدید این دور
@@ -36,6 +38,8 @@
 2. **سرریز افقی هدر در ۳۶۰px:** نام برند در هدر موبایل باعث ۴۸px سرریز می‌شد؛ نام متنی در عرض‌های کوچک با `hidden sm:block` پنهان شد.
 3. **منوی موبایل در ۷۶۸px بخشی از صفحه را می‌پوشاند:** selector `[dir='rtl'] .drawer` روی `.drawer-start` هم اعمال می‌شد و drawer بسته را داخل viewport می‌آورد؛ با `:not(.drawer-start)` و اصلاح inset/transform رفع شد.
 4. **صفحه `/admin/logs` با وجود رویداد ورود ۵۰۰ می‌داد:** رابطه `user()` در `App\Models\LoginEvent` تعریف نشده بود؛ اضافه شد + تست رگرسیون در `StorefrontTest`.
+5. **هم‌زمانی امتیاز در MySQL:** خواندن موجودی با SELECT معمولی در REPEATABLE READ باعث می‌شد دو redeem هم‌زمان هر دو موفق شوند؛ `balanceForAccount` داخل تراکنش با `lockForUpdate()` اصلاح شد و `ConcurrencyMysqlTest` در CI موفق شد.
+6. **rollback کامل SQLite/MySQL:** غیرفعال‌سازی FK در `down()` اسکیمای پایه، حذف ایندکس‌های `is_test`/`reversal_of_id` پیش از drop column و ایندکس اختصاصی `order_id` برای قفل مرجوعی (رفع خطای 1553 MySQL).
 
 ## پوشش تست‌های پیشین (خلاصه)
 

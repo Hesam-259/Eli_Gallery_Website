@@ -2,10 +2,10 @@
 
 ## به‌روزرسانی v1.0.1 (شاخه fix/pre-release-audit)
 
-- کارهای بازبینی نهایی v1.0.1 انجام شد: PHPUnit **۱۱۷ موفق / ۲ skip / ۷۸۸ assertion**، Playwright **۸ موفق**، Pint PASS، build و composer/npm audit موفق، rollback/re-migrate تست شد. بسته نهایی `dist/eli-gallery-v1.0.1.zip` و `.sha256` پس از merge از `main` بازسازی می‌شود.
+- کارهای بازبینی نهایی v1.0.1 انجام و PR #1 در commit `6377ad96362ae2903ddcc0bf2118c3c6b1519815` به `main` merge شد: PHPUnit **۱۱۷ موفق / ۲ skip / ۷۸۸ assertion**، Playwright **۸ موفق**، Pint PASS، build و composer/npm audit موفق، rollback/re-migrate و MySQL CI موفق. بسته نهایی `dist/eli-gallery-v1.0.1.zip` و `.sha256` از `main` بازسازی شد.
 - گام‌های بعدی پیشنهادی:
-  1. PR شاخه `fix/pre-release-audit` به `main` را بازبینی و سپس merge کنید (merge خودکار انجام نشود).
-  2. workflowهای GitHub Actions `Tests (MySQL 8 + SQLite)` و `Browser Tests (Playwright)` روی commit نهایی موفق بودند؛ پس از merge نیز نتیجه workflow اصلی `main` را ببینید.
+  1. PR #1 بسته شد (`merged`).
+  2. workflowهای GitHub Actions `Tests (MySQL 8 + SQLite)` و `Browser Tests (Playwright)` روی commit نهایی PR موفق بودند؛ پس از merge نیز نتیجه workflow اصلی `main` را ببینید.
   3. روی هاست واقعی: `.env` تولیدی، `APP_DEBUG=false`، HTTPS، Document Root به `public`، cron و صف database را تنظیم و نصب را تست کنید.
   4. پس از اطمینان، Release جدید v1.0.1 را در GitHub با فایل ZIP و SHA-256 بسازید (ابزار این محیط امکان ساخت Release/Tag را نداشت).
 - نکته: درایور پرداخت و پیامک عمداً آزمایشی است؛ درگاه واقعی و OTP واقعی پیاده نشده‌اند.
