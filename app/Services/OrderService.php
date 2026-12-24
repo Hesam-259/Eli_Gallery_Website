@@ -450,15 +450,21 @@ class OrderService
             if (! $order) {
                 throw ValidationException::withMessages(['return' => 'سفارش مربوط به این درخواست یافت نشد.']);
             }
-            $previous = $order->status;
-            $updated = ['status' => 'approved'];
-            if ($order->canTransitionTo('return_requested')) {
-                $updated['order_status_before'] = $previous;
-                $return->update($updated);
-                $this->transition($order, 'return_requested', 'admin', $actorId, 'درخواست مرجوعی تایید شد.');
-            } else {
-                $return->update($updated);
+            // Validate the order before approving: only a paid, non-cancelled
+            // order in a return-compatible state may enter the return workflow.
+            if (! $order->isPaid() || ! in_array($order->payment_status, ['paid', 'paid_test'], true)) {
+                throw ValidationException::withMessages(['return' => 'وضعیت پرداخت سفارش برای مرجوعی مناسب نیست.']);
             }
+            if (! in_array($order->status, ['shipped', 'delivered'], true)) {
+                throw ValidationException::withMessages(['return' => 'وضعیت سفارش برای تایید مرجوعی مناسب نیست.']);
+            }
+            if (! $order->canTransitionTo('return_requested')) {
+                throw ValidationException::withMessages(['return' => 'وضعیت سفارش برای تایید مرجوعی مناسب نیست.']);
+            }
+            $previous = $order->status;
+            $updated = ['status' => 'approved', 'order_status_before' => $previous];
+            $return->update($updated);
+            $this->transition($order, 'return_requested', 'admin', $actorId, 'درخواست مرجوعی تایید شد.');
 
             return $return->fresh();
         });
@@ -513,17 +519,21 @@ class OrderService
             if (! $order) {
                 throw ValidationException::withMessages(['return' => 'سفارش مربوط به این درخواست یافت نشد.']);
             }
+            if (! $order->isPaid() || ! in_array($order->payment_status, ['paid', 'paid_test'], true)) {
+                throw ValidationException::withMessages(['return' => 'وضعیت پرداخت سفارش برای تکمیل مرجوعی مناسب نیست.']);
+            }
+            // Approval must have moved the order into return_requested; never
+            // mark completed against an incompatible order state.
+            if ($order->status !== 'return_requested') {
+                throw ValidationException::withMessages(['return' => 'وضعیت سفارش برای تکمیل مرجوعی مناسب نیست.']);
+            }
+            if (! $order->canTransitionTo('returned')) {
+                throw ValidationException::withMessages(['return' => 'وضعیت سفارش برای تکمیل مرجوعی مناسب نیست.']);
+            }
             $return->update(['status' => 'completed', 'active_lock' => null]);
 
+            $this->transition($order, 'returned', 'admin', $actorId, 'کالای مرجوعی دریافت و بررسی شد.');
             $order->refresh();
-            if (in_array($order->status, ['delivered', 'shipped'], true) && $order->canTransitionTo('return_requested')) {
-                $this->transition($order, 'return_requested', 'admin', $actorId, 'درخواست مرجوعی تایید شد.');
-                $order->refresh();
-            }
-            if ($order->status === 'return_requested' && $order->canTransitionTo('returned')) {
-                $this->transition($order, 'returned', 'admin', $actorId, 'کالای مرجوعی دریافت و بررسی شد.');
-                $order->refresh();
-            }
             if (in_array($order->status, ['returned', 'refund_pending', 'cancelled'], true)) {
                 $this->processRefund($order, 'admin', $actorId, 'بازگشت وجه مرجوعی');
             } else {

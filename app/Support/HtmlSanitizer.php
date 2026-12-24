@@ -111,8 +111,9 @@ class HtmlSanitizer
             }
 
             if ($tag === 'img' && in_array($name, ['src', 'alt', 'width', 'height', 'loading'], true)) {
-                if ($name === 'src' && ! self::isSafeUrl($value)) {
-                    $element->removeAttribute($attribute->name);
+                if ($name === 'src' && ! self::isLocalMediaUrl($value)) {
+                    // Never keep a remote image resource; use a safe local placeholder.
+                    $element->setAttribute($attribute->name, '/images/placeholder.svg');
                 }
 
                 continue;
@@ -151,6 +152,29 @@ class HtmlSanitizer
 
         // Relative URL (path, fragment or query) without a scheme.
         return str_starts_with($probe, '/') || str_starts_with($probe, '#') || str_starts_with($probe, '?');
+    }
+
+    /**
+     * Only local media paths are accepted for image resources. Remote schemes,
+     * protocol-relative hosts, data URLs, backslashes and traversal are rejected
+     * so a legacy remote CMS value can never cause an outbound image request.
+     */
+    public static function isLocalMediaUrl(?string $url): bool
+    {
+        $url = trim((string) $url);
+        if ($url === '') {
+            return false;
+        }
+        $probe = preg_replace('/[\x00-\x20\x7F]+/u', '', $url) ?? '';
+        if ($probe === '' || str_starts_with($probe, '//') || str_contains($probe, '\\') || str_contains($probe, '..')) {
+            return false;
+        }
+        if (preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:/', $probe)) {
+            return false;
+        }
+
+        return str_starts_with($probe, '/')
+            || preg_match('#^[A-Za-z0-9_\-]+/[A-Za-z0-9_\-\./]+$#', $probe) === 1;
     }
 
     private static function unwrap(\DOMNode $node): void

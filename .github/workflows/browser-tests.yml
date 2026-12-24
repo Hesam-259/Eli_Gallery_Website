@@ -36,6 +36,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          php scripts/scan_cdn_assets.php
 
       - name: Prepare environment
         run: |

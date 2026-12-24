@@ -189,4 +189,45 @@ class CampaignConcurrencyTest extends TestCase
         $this->assertSame('sent', $campaign->fresh()->status);
         $this->assertSame(1, UserNotification::where('title', 'موضوع تست')->count());
     }
+
+    public function test_fresh_processing_claim_blocks_finalization_until_worker_finishes(): void
+    {
+        $campaign = $this->campaign('in_app', 'processing');
+        $recipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id, 'user_id' => $this->customer()->id,
+            'recipient_key' => 'user:processing', 'channel' => 'in_app', 'status' => 'processing',
+            'claimed_at' => now(), 'claimed_by' => 'worker-a', 'attempts' => 1,
+        ]);
+
+        // Worker B runs a full job while worker A still owns a fresh claim.
+        (new ProcessCampaignRecipients($campaign->id))->handle(app(SmsManager::class));
+        $this->assertSame('processing', $campaign->fresh()->status);
+        $this->assertSame('processing', $recipient->fresh()->status);
+
+        // Worker A finishes; a subsequent job can finalize exactly once.
+        $recipient->update(['status' => 'sent', 'sent_at' => now(), 'error' => null]);
+        (new ProcessCampaignRecipients($campaign->id))->handle(app(SmsManager::class));
+        $campaign->refresh();
+        $this->assertSame('sent', $campaign->status);
+        $this->assertSame(1, (int) $campaign->sent_count);
+        $this->assertSame(1, (int) $campaign->recipients_count);
+    }
+
+    public function test_duplicate_job_never_regresses_a_final_aggregate_status(): void
+    {
+        foreach (['sent', 'partial', 'failed', 'logged'] as $final) {
+            $campaign = $this->campaign('in_app', $final);
+            $campaign->update(['sent_count' => 1, 'recipients_count' => 1, 'sent_at' => now()->subHour()]);
+            $before = $campaign->fresh()->sent_at;
+            CampaignRecipient::create([
+                'campaign_id' => $campaign->id, 'user_id' => $this->customer()->id,
+                'recipient_key' => 'user:final-'.$final, 'channel' => 'in_app', 'status' => 'pending',
+            ]);
+            (new ProcessCampaignRecipients($campaign->id))->handle(app(SmsManager::class));
+            $fresh = $campaign->fresh();
+            $this->assertSame($final, $fresh->status);
+            $this->assertTrue($before->equalTo($fresh->sent_at));
+            $this->assertSame('pending', CampaignRecipient::where('campaign_id', $campaign->id)->value('status'));
+        }
+    }
 }

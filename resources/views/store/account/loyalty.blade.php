@@ -9,6 +9,12 @@
             <div class="stat-card"><span class="muted text-xs">سطح فعلی</span><div class="stat-value">{{ $tier?->name ?? 'استاندارد' }}</div><span class="text-xs muted">هر امتیاز = {{ toman(setting('loyalty_point_value_toman', 500)) }}</span></div>
         </div>
 
+        @if ($debt > 0)
+            <div class="panel mb-6" role="status" style="border-color: var(--accent-2)">
+                <p class="text-sm leading-8">به دلیل بازگشت وجه سفارش، <b>{{ \App\Support\Persian::digits($debt) }}</b> امتیاز بدهی دارید. امتیازهای کسب‌شده بعدی ابتدا این بدهی را پرداخت می‌کنند و تا تسویه کامل، موجودی قابل استفاده شما صفر است.</p>
+            </div>
+        @endif
+
         <div class="grid gap-6 lg:grid-cols-[1fr_360px]">
             <section class="panel">
                 <h2 class="font-semibold mb-4">تاریخچه امتیازها</h2>
@@ -24,7 +30,7 @@
                                     <tr>
                                         <td>{{ jalali($txn->created_at) }}</td>
                                         <td>{{ $txn->reason }} @if($txn->is_test)<span class="badge badge-warning">آزمایشی</span>@endif</td>
-                                        <td>{{ ['earn' => 'کسب', 'redeem' => 'استفاده', 'adjust' => 'تعدیل', 'expire' => 'انقضا', 'referral' => 'معرفی', 'birthday' => 'تولد'][$txn->type] ?? $txn->type }}</td>
+                                        <td>{{ ['earn' => 'کسب', 'redeem' => 'استفاده', 'adjust' => 'تعدیل', 'expire' => 'انقضا', 'referral' => 'معرفی', 'birthday' => 'تولد', 'reversal' => 'برگشت'][$txn->type] ?? $txn->type }}</td>
                                         <td class="ltr-num {{ $txn->points >= 0 ? 'text-success' : 'text-danger' }}" dir="ltr">{{ $txn->points >= 0 ? '+' : '' }}{{ \App\Support\Persian::digits($txn->points) }}</td>
                                     </tr>
                                 @endforeach
