@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
@@ -14,6 +15,7 @@ use Livewire\Component;
 #[Title('مدیران و نقش‌ها')]
 class Staff extends Component
 {
+    use AuthorizesAdmin;
     public bool $showForm = false;
 
     public ?int $editingId = null;
@@ -28,6 +30,7 @@ class Staff extends Component
 
     public function create(): void
     {
+        $this->authorizeAdmin('staff.manage');
         $this->resetErrorBag();
         $this->editingId = null;
         $this->form = ['name' => '', 'email' => '', 'mobile' => '', 'role_id' => '', 'is_active' => true, 'password' => ''];
@@ -36,6 +39,7 @@ class Staff extends Component
 
     public function edit(int $id): void
     {
+        $this->authorizeAdmin('staff.manage');
         $this->resetErrorBag();
         $admin = User::where('is_admin', true)->findOrFail($id);
         $this->editingId = $admin->id;
@@ -45,6 +49,7 @@ class Staff extends Component
 
     public function save(AuditService $audit): void
     {
+        $this->authorizeAdmin('staff.manage');
         $this->resetErrorBag();
         $data = $this->validate([
             'form.name' => ['required', 'string', 'max:100'],
@@ -85,6 +90,7 @@ class Staff extends Component
 
     public function toggleActive(int $id, AuditService $audit): void
     {
+        $this->authorizeAdmin('staff.manage');
         $admin = User::where('is_admin', true)->findOrFail($id);
         if ($admin->id === auth()->id()) {
             $this->dispatch('toast', message: 'نمی‌توانید حساب خودتان را غیرفعال کنید.', type: 'error');
@@ -100,6 +106,7 @@ class Staff extends Component
 
     public function editRole(int $id): void
     {
+        $this->authorizeAdmin('staff.manage');
         $role = Role::with('permissions')->findOrFail($id);
         $this->editingRoleId = $role->id;
         $this->roleName = $role->name;
@@ -108,6 +115,10 @@ class Staff extends Component
 
     public function saveRole(AuditService $audit): void
     {
+        $this->authorizeAdmin('staff.manage');
+        if (! $this->editingRoleId) {
+            return;
+        }
         $role = Role::findOrFail($this->editingRoleId);
         if ($role->slug === 'super-admin') {
             $this->dispatch('toast', message: 'نقش مدیر ارشد همیشه همه دسترسی‌ها را دارد و قابل تغییر نیست.', type: 'error');

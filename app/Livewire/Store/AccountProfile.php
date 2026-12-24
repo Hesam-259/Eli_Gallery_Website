@@ -24,6 +24,8 @@ class AccountProfile extends Component
 
     public string $gender = '';
 
+    public bool $marketingOptIn = false;
+
     public function mount(): void
     {
         $user = auth()->user()->load('profile');
@@ -35,6 +37,7 @@ class AccountProfile extends Component
         $this->nationalCode = (string) $profile->national_code;
         $this->birthDate = $profile->birth_date?->format('Y-m-d') ?? '';
         $this->gender = (string) $profile->gender;
+        $this->marketingOptIn = (bool) $profile->marketing_opt_in;
     }
 
     public function save(): void
@@ -48,6 +51,7 @@ class AccountProfile extends Component
             'nationalCode' => ['nullable', 'string', 'max:10'],
             'birthDate' => ['nullable', 'date', 'before:today'],
             'gender' => ['nullable', Rule::in(['female', 'male', 'none'])],
+            'marketingOptIn' => ['boolean'],
         ]);
 
         $user->update(['name' => $data['name'], 'email' => $data['email'] ?: null]);
@@ -58,6 +62,7 @@ class AccountProfile extends Component
             'national_code' => $data['nationalCode'] ? Persian::toLatinDigits($data['nationalCode']) : null,
             'birth_date' => $data['birthDate'] ?: null,
             'gender' => $data['gender'] ?: null,
+            'marketing_opt_in' => (bool) ($data['marketingOptIn'] ?? false),
         ]);
         $this->dispatch('toast', message: 'اطلاعات حساب ذخیره شد.', type: 'success');
     }

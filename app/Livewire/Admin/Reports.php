@@ -83,15 +83,29 @@ class Reports extends Component
             $header = ['name', 'mobile', 'email', 'status', 'orders', 'real_points', 'created_at'];
         }
 
-        return response()->streamDownload(function () use ($rows, $header) {
+        $safe = function (array $row): array {
+            return array_map(function ($value) {
+                if (! is_string($value)) {
+                    return $value;
+                }
+                $trimmed = ltrim($value);
+                if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                    return "'".$value;
+                }
+
+                return $value;
+            }, $row);
+        };
+
+        return response()->streamDownload(function () use ($rows, $header, $safe) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, $header);
+            fputcsv($out, $safe($header));
             foreach ($rows as $row) {
-                fputcsv($out, $row);
+                fputcsv($out, $safe((array) $row));
             }
             fclose($out);
-        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function render()

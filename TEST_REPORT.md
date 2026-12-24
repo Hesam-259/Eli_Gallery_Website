@@ -1,5 +1,15 @@
 # گزارش تست
 
+## گزارش اجرای نسخه ۱.۰.۱ (به‌روزرسانی)
+
+- دستور: `php artisan test`
+- محیط: PHP 8.4.23، PHPUnit 12، SQLite `:memory:`، `QUEUE_CONNECTION=sync`، `MAIL_MAILER=array`
+- نتیجه: **۷۸ تست موفق، ۴۸۰ assertion، ۰ خطا** (~۱۵ ثانیه)
+- تست‌های جدید: `RbacTest`، `OrderPrivacyTest`، `SandboxIsolationTest`، `ShippingAndCartTest`، `AdminCrudSecurityTest`، `SecurityHardeningTest`، `MarketingCampaignTest`.
+- بررسی‌ها: `route:list` ۶۸ مسیر؛ `view:cache` موفق؛ `composer audit` بدون advisory؛ `npm audit` صفر آسیب‌پذیری؛ `composer validate` فقط هشدار قدیمی بودن lock پایه؛ Pint چند خطای سبکی در کد پایه/جدید گزارش کرد (خطای عملکردی نیست).
+- **انجام نشد:** تست MySQL 8 واقعی (workflow در `.github/workflows/mysql-tests.yml` آماده است)، تست مرورگر/Playwright، تست صف/کرون و هاست واقعی، تست ارسال واقعی پیامک/ایمیل. این موارد به‌صراحت پوشش‌داده‌نشده باقی می‌مانند.
+
+
 ## اجرای خودکار
 
 - دستور: `php artisan test`

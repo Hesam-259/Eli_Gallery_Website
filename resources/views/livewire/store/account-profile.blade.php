@@ -44,6 +44,7 @@
                 @error('gender') <p class="error-text">{{ $message }}</p> @enderror
             </div>
         </div>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" wire:model="marketingOptIn"> با دریافت پیامک پیشنهادهای ویژه و تخفیف‌های الی گالری موافقم (اختیاری)</label>
         <p class="help-text">شماره موبایل <bdi class="ltr-num">{{ \App\Support\Persian::digits(auth()->user()->mobile) }}</bdi> شناسه ورود شماست و قابل تغییر نیست.</p>
         <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">ذخیره تغییرات</button>
     </form>

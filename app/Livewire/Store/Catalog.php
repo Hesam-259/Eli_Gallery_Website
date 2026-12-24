@@ -153,11 +153,13 @@ class Catalog extends Component
         if ($this->brand !== '') {
             $query->whereHas('brand', fn ($b) => $b->where('slug', $this->brand));
         }
-        if (is_numeric($this->minPrice)) {
-            $query->where('price', '>=', (int) Persian::toLatinDigits($this->minPrice));
+        $minPrice = Persian::toLatinDigits(trim((string) $this->minPrice));
+        $maxPrice = Persian::toLatinDigits(trim((string) $this->maxPrice));
+        if ($minPrice !== '' && is_numeric($minPrice)) {
+            $query->where('price', '>=', (int) $minPrice);
         }
-        if (is_numeric($this->maxPrice)) {
-            $query->where('price', '<=', (int) Persian::toLatinDigits($this->maxPrice));
+        if ($maxPrice !== '' && is_numeric($maxPrice)) {
+            $query->where('price', '<=', (int) $maxPrice);
         }
         if ($this->inStock) {
             $query->whereHas('variants', fn ($v) => $v->where('is_active', true)->whereColumn('stock_quantity', '>', 'reserved_quantity'));

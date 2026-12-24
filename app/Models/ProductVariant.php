@@ -18,6 +18,11 @@ class ProductVariant extends Model
         return $this->belongsTo(Product::class);
     }
 
+    public function orderItems()
+    {
+        return $this->hasMany(OrderItem::class, 'variant_id');
+    }
+
     public function availableQuantity(): int
     {
         return max(0, $this->stock_quantity - $this->reserved_quantity);

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\AuditService;
@@ -20,7 +21,7 @@ use Livewire\WithPagination;
 #[Title('مدیریت مشتریان')]
 class Customers extends Component
 {
-    use WithPagination;
+    use AuthorizesAdmin, WithPagination;
 
     #[Url(except: '')]
     public string $search = '';
@@ -42,6 +43,10 @@ class Customers extends Component
 
     public function adjustPoints(LoyaltyService $loyalty, AuditService $audit, \App\Services\NotificationService $notifications): void
     {
+        $this->authorizeAdmin('customers.manage');
+        if (! $this->selectedId) {
+            return;
+        }
         $this->resetErrorBag();
         $data = $this->validate([
             'points' => ['required', 'integer', 'not_in:0', 'min:-1000000', 'max:1000000'],
@@ -62,6 +67,10 @@ class Customers extends Component
 
     public function toggleActive(AuditService $audit): void
     {
+        $this->authorizeAdmin('customers.manage');
+        if (! $this->selectedId) {
+            return;
+        }
         $user = User::findOrFail($this->selectedId);
         if ($user->id === auth()->id()) {
             $this->dispatch('toast', message: 'نمی‌توانید حساب خودتان را غیرفعال کنید.', type: 'error');
@@ -75,6 +84,10 @@ class Customers extends Component
 
     public function revokeSessions(AuditService $audit): void
     {
+        $this->authorizeAdmin('customers.manage');
+        if (! $this->selectedId) {
+            return;
+        }
         $user = User::findOrFail($this->selectedId);
         if ($user->id === auth()->id()) {
             $this->dispatch('toast', message: 'برای خروج از حساب خودتان از دکمه خروج استفاده کنید.', type: 'error');

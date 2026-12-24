@@ -2,7 +2,10 @@
 
 namespace App\Livewire\Admin;
 
+use App\Jobs\ProcessCampaignRecipients;
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Campaign;
+use App\Models\CampaignRecipient;
 use App\Models\Cart;
 use App\Models\Category;
 use App\Models\Coupon;
@@ -13,10 +16,9 @@ use App\Models\LoyaltyTier;
 use App\Models\NewsletterSubscriber;
 use App\Models\Product;
 use App\Models\User;
-use App\Models\UserNotification;
 use App\Services\AuditService;
 use App\Services\Sms\SmsManager;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -27,6 +29,8 @@ use Livewire\Component;
 #[Title('بازاریابی، تخفیف‌ها و وفاداری')]
 class Marketing extends Component
 {
+    use AuthorizesAdmin;
+
     #[Url(except: 'coupons')]
     public string $tab = 'coupons';
 
@@ -40,6 +44,7 @@ class Marketing extends Component
 
     public function setTab(string $tab): void
     {
+        $this->authorizeAdmin('marketing.manage');
         $this->tab = $tab;
         $this->showForm = false;
         $this->editingId = null;
@@ -47,23 +52,41 @@ class Marketing extends Component
         $this->resetErrorBag();
     }
 
-    public function create(): void
+    private function formTemplate(string $tab): array
     {
-        $this->resetErrorBag();
-        $this->editingId = null;
-        $this->form = match ($this->tab) {
-            'coupons' => ['code' => '', 'description' => '', 'type' => 'percent', 'value' => 10, 'min_order_total' => 0, 'max_discount' => '', 'usage_limit' => '', 'per_user_limit' => 1, 'category_id' => '', 'product_id' => '', 'is_automatic' => false, 'is_active' => true, 'starts_at' => '', 'ends_at' => ''],
-            'giftcards' => ['code' => '', 'initial_balance' => 500000, 'expires_at' => '', 'recipient_note' => '', 'is_test' => false],
+        return match ($tab) {
+            'coupons' => [
+                'code' => '', 'description' => '', 'type' => 'percent', 'value' => 10, 'min_order_total' => 0,
+                'max_discount' => '', 'usage_limit' => '', 'per_user_limit' => 1, 'category_id' => '',
+                'product_id' => '', 'is_automatic' => false, 'is_active' => true, 'starts_at' => '', 'ends_at' => '',
+            ],
+            'giftcards' => [
+                'code' => '', 'initial_balance' => 500000, 'expires_at' => '', 'recipient_note' => '',
+                'is_test' => false, 'is_active' => true,
+            ],
             'campaigns' => ['name' => '', 'channel' => 'in_app', 'segment' => 'all', 'subject' => '', 'body' => ''],
-            'tiers' => ['name' => '', 'slug' => '', 'min_points' => 0, 'earning_multiplier' => 1, 'discount_percent' => 0, 'perks' => '', 'is_active' => true, 'sort_order' => 0],
+            'tiers' => [
+                'name' => '', 'slug' => '', 'min_points' => 0, 'earning_multiplier' => 1,
+                'discount_percent' => 0, 'perks' => '', 'is_active' => true, 'sort_order' => 0,
+            ],
             default => [],
         };
+    }
+
+    public function create(): void
+    {
+        $this->authorizeAdmin('marketing.manage');
+        $this->resetErrorBag();
+        $this->editingId = null;
+        $this->form = $this->formTemplate($this->tab);
         $this->showForm = true;
     }
 
     public function edit(int $id): void
     {
+        $this->authorizeAdmin('marketing.manage');
         $this->resetErrorBag();
+        $this->form = $this->formTemplate($this->tab);
         $model = match ($this->tab) {
             'coupons' => Coupon::findOrFail($id),
             'giftcards' => GiftCard::findOrFail($id),
@@ -72,7 +95,9 @@ class Marketing extends Component
             default => null,
         };
         $this->editingId = $id;
-        $this->form = array_merge($this->form, $model->only(array_keys($this->form)));
+        if ($model) {
+            $this->form = array_merge($this->form, $model->only(array_keys($this->form)));
+        }
         if ($model instanceof Coupon) {
             $this->form['starts_at'] = $model->starts_at?->format('Y-m-d\TH:i') ?? '';
             $this->form['ends_at'] = $model->ends_at?->format('Y-m-d\TH:i') ?? '';
@@ -85,26 +110,36 @@ class Marketing extends Component
 
     public function save(AuditService $audit): void
     {
+        $this->authorizeAdmin('marketing.manage');
         $this->resetErrorBag();
         if ($this->tab === 'coupons') {
-            $data = $this->validate([
+            $rules = [
                 'form.code' => ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9\-_]+$/'],
                 'form.description' => ['nullable', 'string', 'max:190'],
                 'form.type' => ['required', 'in:percent,fixed'],
                 'form.value' => ['required', 'integer', 'min:1', 'max:1000000000'],
-                'form.min_order_total' => ['nullable', 'integer', 'min:0'],
-                'form.max_discount' => ['nullable', 'integer', 'min:0'],
-                'form.usage_limit' => ['nullable', 'integer', 'min:1'],
+                'form.min_order_total' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+                'form.max_discount' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+                'form.usage_limit' => ['nullable', 'integer', 'min:1', 'max:100000000'],
                 'form.per_user_limit' => ['required', 'integer', 'min:1', 'max:1000'],
+                'form.category_id' => ['nullable', 'integer', 'exists:categories,id'],
+                'form.product_id' => ['nullable', 'integer', 'exists:products,id'],
+                'form.is_automatic' => ['boolean'],
+                'form.is_active' => ['boolean'],
                 'form.starts_at' => ['nullable', 'date'],
-                'form.ends_at' => ['nullable', 'date', 'after:form.starts_at'],
-            ], ['form.code.regex' => 'کد تخفیف فقط حروف انگلیسی، عدد، خط تیره و زیرخط.', 'form.value.min' => 'مقدار تخفیف باید بیشتر از صفر باشد.']);
-            if ($data['form']['type'] === 'percent' && $data['form']['value'] > 100) {
+                'form.ends_at' => array_merge(['nullable', 'date'], ! empty($this->form['starts_at']) ? ['after:form.starts_at'] : []),
+            ];
+            $validated = $this->validate($rules, [
+                'form.code.regex' => 'کد تخفیف فقط حروف انگلیسی، عدد، خط تیره و زیرخط.',
+                'form.value.min' => 'مقدار تخفیف باید بیشتر از صفر باشد.',
+            ]);
+            $form = $validated['form'];
+            if ($form['type'] === 'percent' && (int) $form['value'] > 100) {
                 $this->addError('form.value', 'درصد تخفیف حداکثر ۱۰۰ است.');
 
                 return;
             }
-            $code = strtoupper($data['form']['code']);
+            $code = strtoupper($form['code']);
             $dup = Coupon::whereRaw('UPPER(code) = ?', [$code])->when($this->editingId, fn ($q) => $q->where('id', '!=', $this->editingId))->exists();
             if ($dup) {
                 $this->addError('form.code', 'این کد تخفیف قبلا ثبت شده است.');
@@ -112,64 +147,124 @@ class Marketing extends Component
                 return;
             }
             $payload = [
-                'code' => $code, 'description' => $data['form']['description'] ?: null, 'type' => $data['form']['type'],
-                'value' => (int) $data['form']['value'], 'min_order_total' => (int) ($data['form']['min_order_total'] ?: 0),
-                'max_discount' => $data['form']['max_discount'] !== '' && $data['form']['max_discount'] !== null ? (int) $data['form']['max_discount'] : null,
-                'usage_limit' => $data['form']['usage_limit'] !== '' && $data['form']['usage_limit'] !== null ? (int) $data['form']['usage_limit'] : null,
-                'per_user_limit' => (int) $data['form']['per_user_limit'], 'category_id' => $data['form']['category_id'] ?: null,
-                'product_id' => $data['form']['product_id'] ?: null, 'is_automatic' => (bool) $data['form']['is_automatic'],
-                'is_active' => (bool) $data['form']['is_active'], 'starts_at' => $data['form']['starts_at'] ?: null, 'ends_at' => $data['form']['ends_at'] ?: null,
+                'code' => $code, 'description' => ($form['description'] ?? '') ?: null, 'type' => $form['type'],
+                'value' => (int) $form['value'], 'min_order_total' => (int) (($form['min_order_total'] ?? 0) ?: 0),
+                'max_discount' => ($form['max_discount'] ?? '') !== '' && ($form['max_discount'] ?? null) !== null ? (int) $form['max_discount'] : null,
+                'usage_limit' => ($form['usage_limit'] ?? '') !== '' && ($form['usage_limit'] ?? null) !== null ? (int) $form['usage_limit'] : null,
+                'per_user_limit' => (int) $form['per_user_limit'],
+                'category_id' => ($form['category_id'] ?? null) ?: null,
+                'product_id' => ($form['product_id'] ?? null) ?: null,
+                'is_automatic' => (bool) ($form['is_automatic'] ?? false),
+                'is_active' => (bool) ($form['is_active'] ?? false),
+                'starts_at' => ($form['starts_at'] ?? null) ?: null,
+                'ends_at' => ($form['ends_at'] ?? null) ?: null,
             ];
+            // Note: used_count is intentionally never written from the form.
             $coupon = $this->editingId ? Coupon::findOrFail($this->editingId) : new Coupon;
             $coupon->fill($payload)->save();
             $audit->log('coupon.save', 'Coupon', $coupon->id, ['code' => $code]);
         } elseif ($this->tab === 'giftcards') {
-            $data = $this->validate([
+            $validated = $this->validate([
                 'form.code' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z0-9\-_]*$/'],
                 'form.initial_balance' => ['required', 'integer', 'min:10000', 'max:1000000000'],
                 'form.expires_at' => ['nullable', 'date', 'after:today'],
+                'form.recipient_note' => ['nullable', 'string', 'max:500'],
+                'form.is_test' => ['boolean'],
+                'form.is_active' => ['boolean'],
             ]);
-            $code = strtoupper(trim((string) ($data['form']['code'] ?? ''))) ?: 'GIFT-'.strtoupper(Str::random(8));
-            if (GiftCard::where('code', $code)->exists()) {
-                $this->addError('form.code', 'این کد کارت هدیه قبلا ثبت شده است.');
+            $form = $validated['form'];
+            if ($this->editingId) {
+                // Editing an existing gift card must never issue a second card or reset its balance.
+                $card = GiftCard::findOrFail($this->editingId);
+                $card->update([
+                    'recipient_note' => ($form['recipient_note'] ?? '') ?: null,
+                    'expires_at' => ($form['expires_at'] ?? null) ?: null,
+                    'is_active' => (bool) ($form['is_active'] ?? $card->is_active),
+                    'is_test' => (bool) ($form['is_test'] ?? $card->is_test),
+                ]);
+                $audit->log('giftcard.update', 'GiftCard', $card->id, ['code' => $card->code]);
+                $this->dispatch('toast', message: 'کارت هدیه ویرایش شد.', type: 'success');
+            } else {
+                $code = strtoupper(trim((string) ($form['code'] ?? ''))) ?: 'GIFT-'.strtoupper(Str::random(8));
+                if (GiftCard::where('code', $code)->exists()) {
+                    $this->addError('form.code', 'این کد کارت هدیه قبلا ثبت شده است.');
 
-                return;
+                    return;
+                }
+                $card = DB::transaction(function () use ($code, $form) {
+                    $initial = (int) $form['initial_balance'];
+                    $card = GiftCard::create([
+                        'code' => $code, 'initial_balance' => $initial, 'balance' => $initial,
+                        'recipient_note' => ($form['recipient_note'] ?? '') ?: null,
+                        'expires_at' => ($form['expires_at'] ?? null) ?: null,
+                        'is_active' => (bool) ($form['is_active'] ?? true),
+                        'is_test' => (bool) ($form['is_test'] ?? false),
+                    ]);
+                    GiftCardTransaction::create([
+                        'gift_card_id' => $card->id, 'amount' => $initial, 'type' => 'issue', 'is_test' => $card->is_test,
+                        'reason' => 'صدور کارت هدیه توسط مدیر', 'created_at' => now(),
+                    ]);
+
+                    return $card;
+                });
+                $audit->log('giftcard.issue', 'GiftCard', $card->id, ['code' => $code]);
+                $this->dispatch('toast', message: 'کارت هدیه صادر شد: '.$code, type: 'success');
             }
-            $card = GiftCard::create([
-                'code' => $code, 'initial_balance' => (int) $data['form']['initial_balance'], 'balance' => (int) $data['form']['initial_balance'],
-                'recipient_note' => $data['form']['recipient_note'] ?: null, 'expires_at' => $data['form']['expires_at'] ?: null,
-                'is_active' => true, 'is_test' => (bool) $data['form']['is_test'],
-            ]);
-            GiftCardTransaction::create(['gift_card_id' => $card->id, 'amount' => $card->initial_balance, 'type' => 'issue', 'reason' => 'صدور کارت هدیه توسط مدیر', 'created_at' => now()]);
-            $audit->log('giftcard.issue', 'GiftCard', $card->id, ['code' => $code]);
-            $this->dispatch('toast', message: 'کارت هدیه صادر شد: '.$code, type: 'success');
         } elseif ($this->tab === 'campaigns') {
-            $data = $this->validate([
+            $validated = $this->validate([
                 'form.name' => ['required', 'string', 'max:150'],
                 'form.channel' => ['required', 'in:in_app,sms,email'],
                 'form.segment' => ['required', 'in:all,vip,inactive,abandoned_cart,newsletter'],
                 'form.subject' => ['nullable', 'string', 'max:190'],
                 'form.body' => ['required', 'string', 'min:5', 'max:5000'],
             ]);
-            $payload = ['name' => $data['form']['name'], 'channel' => $data['form']['channel'], 'segment' => $data['form']['segment'], 'subject' => $data['form']['subject'] ?: null, 'body' => $data['form']['body'], 'status' => 'draft'];
-            $campaign = $this->editingId ? Campaign::findOrFail($this->editingId) : new Campaign;
+            $form = $validated['form'];
+            if ($this->editingId) {
+                $existing = Campaign::findOrFail($this->editingId);
+                if (in_array($existing->status, ['queued', 'processing', 'sent'], true)) {
+                    $this->addError('form.name', 'کمپین ارسال‌شده یا در حال ارسال قابل ویرایش نیست.');
+
+                    return;
+                }
+                $payload = [
+                    'name' => $form['name'], 'channel' => $form['channel'], 'segment' => $form['segment'],
+                    'subject' => ($form['subject'] ?? '') ?: null, 'body' => $form['body'],
+                ];
+                $campaign = $existing;
+            } else {
+                $payload = [
+                    'name' => $form['name'], 'channel' => $form['channel'], 'segment' => $form['segment'],
+                    'subject' => ($form['subject'] ?? '') ?: null, 'body' => $form['body'], 'status' => 'draft',
+                ];
+                $campaign = new Campaign;
+            }
             $campaign->fill($payload)->save();
             $audit->log('campaign.save', 'Campaign', $campaign->id);
         } elseif ($this->tab === 'tiers') {
-            $data = $this->validate([
+            $validated = $this->validate([
                 'form.name' => ['required', 'string', 'max:100'],
                 'form.slug' => ['required', 'string', 'max:40', 'regex:/^[a-z0-9\-]+$/'],
-                'form.min_points' => ['required', 'integer', 'min:0'],
+                'form.min_points' => ['required', 'integer', 'min:0', 'max:100000000'],
                 'form.earning_multiplier' => ['required', 'numeric', 'min:1', 'max:5'],
                 'form.discount_percent' => ['required', 'integer', 'min:0', 'max:90'],
                 'form.perks' => ['nullable', 'string', 'max:255'],
-                'form.sort_order' => ['nullable', 'integer', 'min:0'],
+                'form.is_active' => ['boolean'],
+                'form.sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
             ]);
+            $form = $validated['form'];
+            $dup = LoyaltyTier::where('slug', $form['slug'])->when($this->editingId, fn ($q) => $q->where('id', '!=', $this->editingId))->exists();
+            if ($dup) {
+                $this->addError('form.slug', 'این شناسه قبلا برای سطح دیگری ثبت شده است.');
+
+                return;
+            }
             $tier = $this->editingId ? LoyaltyTier::findOrFail($this->editingId) : new LoyaltyTier;
             $tier->fill([
-                'name' => $data['form']['name'], 'slug' => $data['form']['slug'], 'min_points' => (int) $data['form']['min_points'],
-                'earning_multiplier' => (float) $data['form']['earning_multiplier'], 'discount_percent' => (int) $data['form']['discount_percent'],
-                'perks' => $data['form']['perks'] ?: null, 'is_active' => (bool) ($data['form']['is_active'] ?? true), 'sort_order' => (int) ($data['form']['sort_order'] ?? 0),
+                'name' => $form['name'], 'slug' => $form['slug'], 'min_points' => (int) $form['min_points'],
+                'earning_multiplier' => (float) $form['earning_multiplier'], 'discount_percent' => (int) $form['discount_percent'],
+                'perks' => ($form['perks'] ?? '') ?: null,
+                'is_active' => (bool) ($form['is_active'] ?? false),
+                'sort_order' => (int) ($form['sort_order'] ?? 0),
             ])->save();
             $audit->log('loyalty_tier.save', 'LoyaltyTier', $tier->id);
         }
@@ -179,6 +274,7 @@ class Marketing extends Component
 
     public function toggle(string $model, int $id, AuditService $audit): void
     {
+        $this->authorizeAdmin('marketing.manage');
         $record = match ($model) {
             'coupon' => Coupon::findOrFail($id),
             'giftcard' => GiftCard::findOrFail($id),
@@ -188,11 +284,13 @@ class Marketing extends Component
         if ($record) {
             $record->update(['is_active' => ! $record->is_active]);
             $audit->log($model.'.toggle', class_basename($record), $id, ['is_active' => $record->is_active]);
+            $this->dispatch('toast', message: 'وضعیت به‌روزرسانی شد.', type: 'success');
         }
     }
 
     public function delete(string $model, int $id, AuditService $audit): void
     {
+        $this->authorizeAdmin('marketing.manage');
         if ($model === 'coupon') {
             $coupon = Coupon::findOrFail($id);
             if ($coupon->usages()->exists()) {
@@ -209,6 +307,8 @@ class Marketing extends Component
                 return;
             }
             $tier->delete();
+        } else {
+            return;
         }
         $audit->log($model.'.delete', $model, $id);
         $this->dispatch('toast', message: 'حذف شد.');
@@ -216,67 +316,134 @@ class Marketing extends Component
 
     public function deleteSubscriber(int $id): void
     {
+        $this->authorizeAdmin('marketing.manage');
         NewsletterSubscriber::find($id)?->delete();
         $this->dispatch('toast', message: 'عضویت خبرنامه حذف شد.');
     }
 
     public function sendCampaign(int $id, SmsManager $sms, AuditService $audit): void
     {
+        $this->authorizeAdmin('marketing.manage');
         $campaign = Campaign::findOrFail($id);
-        if ($campaign->status === 'sent') {
-            $this->campaignResult = 'این کمپین قبلا ارسال شده است.';
+        if (in_array($campaign->status, ['sent', 'queued', 'processing'], true)) {
+            $this->campaignResult = $campaign->status === 'sent'
+                ? 'این کمپین قبلا ارسال شده است.'
+                : 'این کمپین در حال ارسال است؛ لطفا منتظر بمانید.';
 
             return;
         }
-        $recipients = $this->resolveRecipients($campaign->segment);
-        $sent = 0;
-        $failed = 0;
 
-        foreach ($recipients as $recipient) {
-            try {
-                if ($campaign->channel === 'in_app' && $recipient['user']) {
-                    UserNotification::create(['user_id' => $recipient['user']->id, 'title' => $campaign->subject ?: $campaign->name, 'body' => $campaign->body, 'channel' => 'in_app', 'status' => 'sent']);
-                    $sent++;
-                } elseif ($campaign->channel === 'sms' && $recipient['mobile']) {
-                    $ok = $sms->driver()->send($recipient['mobile'], ($campaign->subject ? $campaign->subject.' - ' : '').$campaign->body);
-                    $ok ? $sent++ : $failed++;
-                } elseif ($campaign->channel === 'email' && $recipient['email']) {
-                    Mail::raw($campaign->body, function ($message) use ($recipient, $campaign) {
-                        $message->to($recipient['email'])->subject($campaign->subject ?: $campaign->name);
-                    });
-                    $sent++;
-                } else {
-                    $failed++;
-                }
-            } catch (\Throwable) {
-                $failed++;
-            }
+        $recipients = $this->resolveRecipients($campaign);
+        if (empty($recipients)) {
+            $campaign->update(['status' => 'failed', 'recipients_count' => 0, 'sent_count' => 0, 'logged_count' => 0, 'failed_count' => 0, 'sent_at' => now()]);
+            $this->campaignResult = 'هیچ گیرنده واجد شرایطی (با رضایت بازاریابی) برای این کمپین یافت نشد.';
+
+            return;
         }
 
-        $campaign->update([
-            'status' => $sent > 0 ? 'sent' : 'failed',
-            'recipients_count' => count($recipients), 'sent_count' => $sent, 'sent_at' => now(),
+        DB::transaction(function () use ($campaign, $recipients) {
+            foreach ($recipients as $r) {
+                $row = CampaignRecipient::firstOrCreate(
+                    ['campaign_id' => $campaign->id, 'recipient_key' => $r['key']],
+                    [
+                        'user_id' => $r['user_id'] ?? null,
+                        'name' => $r['name'] ?? null,
+                        'mobile' => $r['mobile'] ?? null,
+                        'email' => $r['email'] ?? null,
+                        'unsubscribe_token' => $r['token'] ?? null,
+                        'channel' => $campaign->channel,
+                        'status' => 'pending',
+                    ]
+                );
+                // Retry only previously failed rows; delivered/logged rows are never resent.
+                if ($row->wasRecentlyCreated === false && $row->status === 'failed') {
+                    $row->update(['status' => 'pending', 'error' => null]);
+                }
+            }
+            $campaign->update([
+                'status' => 'queued',
+                'recipients_count' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
+                'sent_count' => 0,
+                'failed_count' => 0,
+                'logged_count' => 0,
+                'sent_at' => null,
+            ]);
+        });
+
+        ProcessCampaignRecipients::dispatch($campaign->id);
+
+        $fresh = $campaign->fresh();
+        $audit->log('campaign.send', 'Campaign', $id, [
+            'status' => $fresh->status, 'recipients' => $fresh->recipients_count,
+            'sent' => $fresh->sent_count, 'logged' => $fresh->logged_count, 'failed' => $fresh->failed_count,
         ]);
-        $audit->log('campaign.send', 'Campaign', $id, ['sent' => $sent, 'failed' => $failed, 'recipients' => count($recipients)]);
-        $note = $campaign->channel === 'email' && config('mail.default') === 'log'
-            ? ' (ایمیل‌ها با درایور log ثبت شدند و واقعا تحویل داده نشدند — تنظیمات SMTP را کامل کنید.)'
-            : ($campaign->channel === 'sms' && in_array(config('eli.sms.driver'), ['log', 'array'], true) ? ' (پیامک‌ها با درایور آزمایشی ارسال شدند و به مشتری واقعی نرسیدند — درگاه پیامک را تنظیم کنید.)' : '');
-        $this->campaignResult = 'نتیجه ارسال: '.$sent.' موفق، '.$failed.' ناموفق از '.count($recipients).' گیرنده.'.$note;
+        $note = '';
+        if ($fresh->logged_count > 0) {
+            $note = ' ('.$fresh->logged_count.' مورد فقط در لاگ ثبت شد و واقعا تحویل داده نشد؛ درگاه پیامک/SMTP را تنظیم کنید.)';
+        }
+        if (in_array($fresh->status, ['queued', 'processing'], true)) {
+            $this->campaignResult = 'کمپین در صف ارسال قرار گرفت ('.$fresh->recipients_count.' گیرنده). نتیجه نهایی پس از پردازش صف نمایش داده می‌شود.';
+        } else {
+            $this->campaignResult = 'نتیجه ارسال: '.$fresh->sent_count.' موفق/تاییدشده، '.$fresh->logged_count.' فقط ثبت در لاگ، '.$fresh->failed_count.' ناموفق از '.$fresh->recipients_count.' گیرنده.'.$note;
+        }
     }
 
     /**
-     * @return array<int, array{user:?User,mobile:?string,email:?string}>
+     * Build consent-aware recipient list.
+     *  - email: only active newsletter subscribers (promotional consent)
+     *  - sms: only customers with explicit marketing_opt_in consent
+     *  - in_app: active customers of the selected segment
+     *
+     * @return array<int, array{key:string,user_id:?int,name:?string,mobile:?string,email:?string,token:?string}>
      */
-    private function resolveRecipients(string $segment): array
+    private function resolveRecipients(Campaign $campaign): array
     {
+        $segment = $campaign->segment;
+        $channel = $campaign->channel;
+
+        if ($channel === 'email') {
+            $query = NewsletterSubscriber::where('is_active', true);
+            if ($segment !== 'newsletter' && $segment !== 'all') {
+                $emails = $this->segmentUsers($segment)->pluck('email')->filter()->map(fn ($e) => mb_strtolower($e))->all();
+                if (empty($emails)) {
+                    return [];
+                }
+                $query->whereIn(DB::raw('LOWER(email)'), $emails);
+            }
+
+            return $query->get()->map(fn ($s) => [
+                'key' => 'email:'.mb_strtolower($s->email),
+                'user_id' => null, 'name' => null, 'mobile' => null,
+                'email' => $s->email, 'token' => $s->token,
+            ])->unique('key')->values()->all();
+        }
+
         if ($segment === 'newsletter') {
-            return NewsletterSubscriber::where('is_active', true)->get()->map(fn ($s) => ['user' => null, 'mobile' => null, 'email' => $s->email])->all();
+            return [];
         }
-        if ($segment === 'abandoned_cart') {
-            $userIds = Cart::where('status', 'active')->whereNotNull('user_id')->where('last_activity_at', '<', now()->subMinutes(60))
-                ->whereHas('items')->pluck('user_id')->unique();
-            return User::whereIn('id', $userIds)->where('is_active', true)->get()->map(fn ($u) => ['user' => $u, 'mobile' => $u->mobile, 'email' => $u->email])->all();
+
+        $query = $this->segmentUsers($segment);
+        if ($channel === 'sms') {
+            $query->whereHas('profile', fn ($p) => $p->where('marketing_opt_in', true));
         }
+
+        $out = [];
+        foreach ($query->get() as $user) {
+            if ($channel === 'sms') {
+                if (blank($user->mobile)) {
+                    continue;
+                }
+                $out[] = ['key' => 'sms:'.$user->mobile, 'user_id' => $user->id, 'name' => $user->name, 'mobile' => $user->mobile, 'email' => null, 'token' => null];
+            } else {
+                $out[] = ['key' => 'user:'.$user->id, 'user_id' => $user->id, 'name' => $user->name, 'mobile' => null, 'email' => null, 'token' => null];
+            }
+        }
+
+        return $out;
+    }
+
+    private function segmentUsers(string $segment)
+    {
         $query = User::where('is_admin', false)->where('is_active', true);
         if ($segment === 'vip') {
             $query->whereHas('loyaltyAccount', fn ($q) => $q->whereIn('tier_slug', ['gold', 'vip']));
@@ -284,8 +451,13 @@ class Marketing extends Component
         if ($segment === 'inactive') {
             $query->whereDoesntHave('orders', fn ($q) => $q->where('created_at', '>=', now()->subDays(60)));
         }
+        if ($segment === 'abandoned_cart') {
+            $userIds = Cart::where('status', 'active')->whereNotNull('user_id')
+                ->where('last_activity_at', '<', now()->subMinutes(60))->whereHas('items')->pluck('user_id')->unique();
+            $query->whereIn('id', $userIds);
+        }
 
-        return $query->get()->map(fn ($u) => ['user' => $u, 'mobile' => $u->mobile, 'email' => $u->email])->all();
+        return $query;
     }
 
     public function render()

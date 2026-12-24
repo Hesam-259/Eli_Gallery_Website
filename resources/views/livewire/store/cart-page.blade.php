@@ -1,6 +1,15 @@
 <div class="container-eli py-10">
     <h1 class="section-title mb-8">سبد خرید</h1>
 
+    @if (! empty($issues))
+        <div class="panel mb-6 text-sm leading-8" style="border: 1px dashed var(--warning); background: color-mix(in srgb, var(--warning) 10%, transparent)">
+            <div class="font-semibold mb-1">برخی اقلام سبد خرید نیاز به بررسی دارند:</div>
+            @foreach ($issues as $issue)
+                <div>• {{ $issue }}</div>
+            @endforeach
+        </div>
+    @endif
+
     @if (! $totals['has_items'])
         <div class="panel text-center py-16">
             <span class="w-20 h-20 rounded-full grid place-items-center mx-auto mb-4" style="background: var(--surface-2)"><x-icon name="bag" class="w-8 h-8 text-accent" /></span>

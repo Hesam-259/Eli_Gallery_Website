@@ -35,7 +35,7 @@
             <p class="text-lg leading-9 mt-7" style="color: var(--ink-soft)">{{ $post->excerpt }}</p>
         @endif
         <div class="leading-10 mt-4 space-y-4 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:mt-8 [&_h3]:text-lg [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:ps-6 [&_li]:leading-9" style="color: var(--ink-soft)">
-            {!! $post->body !!}
+            {!! \App\Support\HtmlSanitizer::clean($post->body) !!}
         </div>
         <div class="mt-10 panel flex flex-wrap items-center justify-between gap-4" style="background: var(--surface-2)">
             <span class="text-sm">محصولات کالکشن‌های الی گالری را ببینید.</span>

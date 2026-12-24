@@ -237,6 +237,7 @@ class ProductPage extends Component
     private function productSchema(): array
     {
         $product = $this->product;
+        // Prices are stored in Toman. ISO 4217 currency for Iran is IRR (Rial): 1 Toman = 10 Rial.
         $schema = [
             '@context' => 'https://schema.org',
             '@type' => 'Product',
@@ -248,8 +249,8 @@ class ProductPage extends Component
             'offers' => [
                 '@type' => 'Offer',
                 'url' => route('product.show', $product->slug),
-                'priceCurrency' => 'IRT',
-                'price' => $product->price,
+                'priceCurrency' => 'IRR',
+                'price' => (int) $product->price * 10,
                 'availability' => $product->isInStock() ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
                 'itemCondition' => 'https://schema.org/NewCondition',
             ],

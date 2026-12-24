@@ -84,7 +84,10 @@ class Login extends Component
 
         Auth::login($user);
         session()->regenerate();
-        $carts->mergeGuestCart($user->id);
+        $warnings = $carts->mergeGuestCart($user->id);
+        if (! empty($warnings)) {
+            session()->flash('cart_warnings', $warnings);
+        }
         $otp->logEvent($user, $mobile, true, 'customer_login', request()->ip());
         $this->dispatch('cart-updated');
 

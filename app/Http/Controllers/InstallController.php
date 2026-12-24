@@ -121,8 +121,21 @@ class InstallController extends Controller
             return response()->view('install.result', ['status' => 'error', 'message' => 'ساخت حساب مدیر ناموفق بود. اگر این مرحله قبلا انجام شده، از صفحه ورود مدیر استفاده کنید.'], 500);
         }
 
-        // 5. Lock the installer
-        @file_put_contents($this->lockPath(), json_encode(['installed_at' => now()->toIso8601String(), 'version' => config('app.version', '1.0.0')]));
+        // 5. Lock the installer. If the lock cannot be written and verified, fail closed:
+        // remove the freshly created admin so the installer cannot remain open with a usable account.
+        $lockPath = $this->lockPath();
+        $lockPayload = json_encode(['installed_at' => now()->toIso8601String(), 'version' => config('app.version', '1.0.1')]);
+        $written = @file_put_contents($lockPath, $lockPayload, LOCK_EX);
+        clearstatcache(true, $lockPath);
+        if ($written === false || ! is_file($lockPath) || filesize($lockPath) !== strlen($lockPayload) || @file_get_contents($lockPath) !== $lockPayload) {
+            Log::critical('Installer lock could not be written: '.$lockPath);
+            try {
+                $admin->delete();
+            } catch (\Throwable) {
+            }
+
+            return response()->view('install.result', ['status' => 'error', 'message' => 'نصب کامل نشد: فایل قفل نصب‌کننده در storage/app/installed.lock قابل ایجاد یا تایید نبود. دسترسی نوشتن storage/app را بررسی کنید و سپس دوباره تلاش کنید.'], 500);
+        }
 
         return view('install.result', [
             'status' => 'success',
@@ -147,7 +160,9 @@ class InstallController extends Controller
         } else {
             $contents .= "\nAPP_KEY=".$key."\n";
         }
-        file_put_contents($envPath, $contents);
+        if (@file_put_contents($envPath, $contents, LOCK_EX) === false) {
+            throw new \RuntimeException('نوشتن فایل .env ناموفق بود. مقدار APP_KEY را به صورت دستی در .env قرار دهید.');
+        }
         config(['app.key' => $key]);
     }
 

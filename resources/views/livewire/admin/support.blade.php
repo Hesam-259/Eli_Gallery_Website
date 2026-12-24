@@ -49,13 +49,11 @@
                                         @if ($message->is_internal_note)<span class="block text-[10px] font-bold mb-1">یادداشت داخلی (برای مشتری نمایش داده نمی‌شود)</span>@endif
                                         <p class="whitespace-pre-line">{{ $message->body }}</p>
                                         @if ($message->attachment_path)
-                                            @php $file = $this->attachmentData($message->id); @endphp
-                                            @if ($file)
-                                                @if (str_starts_with($file['mime'], 'image/'))
-                                                    <img src="{{ $file['data'] }}" alt="پیوست" class="mt-2 rounded-xl max-h-48">
-                                                @else
-                                                    <a href="{{ $file['data'] }}" download="{{ $file['name'] }}" class="text-xs underline mt-1 inline-block">دانلود پیوست: {{ $file['name'] }}</a>
-                                                @endif
+                                            @php $url = route('account.support.attachment', $message->id); @endphp
+                                            @if (str_starts_with($message->attachment_mime ?? '', 'image/'))
+                                                <img src="{{ $url }}" alt="پیوست" class="mt-2 rounded-xl max-h-48">
+                                            @else
+                                                <a href="{{ $url }}" class="text-xs underline mt-1 inline-block">دانلود پیوست: {{ $message->attachment_name }}</a>
                                             @endif
                                         @endif
                                         <span class="block text-[10px] mt-1 opacity-70">{{ $message->sender_type === 'customer' ? 'مشتری' : 'پشتیبانی' }} · {{ jalali($message->created_at, true) }}</span>

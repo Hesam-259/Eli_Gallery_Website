@@ -71,3 +71,7 @@
 - بررسی نهایی روی MySQL واقعی و هاست واقعی.
 
 جزئیات بیشتر در [SECURITY_REPORT.md](../SECURITY_REPORT.md).
+
+## به‌روزرسانی v1.0.1
+
+- sanitizer HTML، CSP با nonce، مجوز سرور Livewire، پیوست خصوصی محافظت‌شده، CSV امن، allowlist تنظیمات، نصب‌کننده fail-closed، انقضای نشست مدیر. این بازبینی جایگزین تست نفوذ حرفه‌ای نیست. جزئیات در `SECURITY_REPORT.md` ریشه مخزن.

@@ -7,6 +7,8 @@ use App\Http\Controllers\BlogController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InstallController;
 use App\Http\Controllers\MediaController;
+use App\Http\Controllers\NewsletterController;
+use App\Http\Controllers\SupportAttachmentController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\SeoController;
@@ -37,6 +39,7 @@ Route::get('/track', [TrackController::class, 'index'])->name('track');
 Route::post('/track', [TrackController::class, 'lookup'])->name('track.lookup')->middleware('throttle:20,1');
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap');
 Route::get('/media/{path}', [MediaController::class, 'show'])->where('path', '.*')->name('media.show');
+Route::get('/newsletter/unsubscribe/{token}', [NewsletterController::class, 'unsubscribe'])->where('token', '[A-Za-z0-9]+')->name('newsletter.unsubscribe');
 
 // Customer authentication (mobile OTP)
 Route::middleware('guest')->group(function () {
@@ -63,6 +66,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/notifications', [AccountController::class, 'notifications'])->name('notifications');
         Route::post('/notifications/read', [AccountController::class, 'notificationsRead'])->name('notifications.read');
         Route::get('/support', SupportChat::class)->name('support');
+        Route::get('/support/attachments/{message}', [SupportAttachmentController::class, 'download'])->name('support.attachment');
         Route::get('/security', [AccountController::class, 'security'])->name('security');
         Route::post('/security/revoke-others', [AccountController::class, 'revokeOtherSessions'])->name('security.revoke');
     });

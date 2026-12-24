@@ -2,11 +2,13 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Collection;
 use App\Services\AuditService;
 use App\Services\MediaService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -18,7 +20,7 @@ use Livewire\WithFileUploads;
 #[Title('دسته‌بندی‌ها، برندها و کالکشن‌ها')]
 class Categories extends Component
 {
-    use WithFileUploads;
+    use AuthorizesAdmin, WithFileUploads;
 
     #[Url(except: 'categories')]
     public string $tab = 'categories';
@@ -33,6 +35,7 @@ class Categories extends Component
 
     public function setTab(string $tab): void
     {
+        $this->authorizeAdmin('categories.manage');
         $this->tab = $tab;
         $this->showForm = false;
         $this->resetErrorBag();
@@ -49,6 +52,7 @@ class Categories extends Component
 
     public function create(): void
     {
+        $this->authorizeAdmin('categories.manage');
         $this->resetErrorBag();
         $this->editingId = null;
         $this->form = $this->base();
@@ -58,6 +62,7 @@ class Categories extends Component
 
     public function edit(int $id): void
     {
+        $this->authorizeAdmin('categories.manage');
         $this->resetErrorBag();
         $model = match ($this->tab) {
             'brands' => Brand::findOrFail($id),
@@ -72,64 +77,91 @@ class Categories extends Component
 
     public function save(MediaService $media, AuditService $audit): void
     {
+        $this->authorizeAdmin('categories.manage');
         $this->resetErrorBag();
         $rules = [
             'form.name' => ['required', 'string', 'max:150'],
             'form.slug' => ['nullable', 'string', 'max:150', 'regex:/^[a-z0-9\-]*$/'],
-            'image' => ['nullable', 'image', 'max:4096'],
+            'form.is_active' => ['boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
         ];
         if ($this->tab === 'categories') {
             $rules['form.parent_id'] = ['nullable', 'integer', 'exists:categories,id'];
+            $rules['form.description'] = ['nullable', 'string', 'max:5000'];
+            $rules['form.show_in_menu'] = ['boolean'];
+            $rules['form.sort_order'] = ['required', 'integer', 'min:0', 'max:9999'];
+            $rules['form.meta_title'] = ['nullable', 'string', 'max:190'];
+            $rules['form.meta_description'] = ['nullable', 'string', 'max:500'];
+        } elseif ($this->tab === 'collections') {
+            $rules['form.description'] = ['nullable', 'string', 'max:5000'];
+            $rules['form.is_featured'] = ['boolean'];
+            $rules['form.sort_order'] = ['required', 'integer', 'min:0', 'max:9999'];
         }
-        $data = $this->validate($rules);
-        $name = $data['form']['name'];
-        $slug = trim((string) ($data['form']['slug'] ?? '')) ?: (Str::slug($name) ?: $this->tab.'-'.Str::lower(Str::random(5)));
+        $validated = $this->validate($rules);
+        $form = $validated['form'];
+        $name = $form['name'];
+        $slug = trim((string) ($form['slug'] ?? '')) ?: (Str::slug($name) ?: $this->tab.'-'.Str::lower(Str::random(5)));
 
         if ($this->tab === 'categories') {
-            if ($this->editingId && (int) $data['form']['parent_id'] === $this->editingId) {
-                $this->addError('form.parent_id', 'دسته نمی‌تواند والد خودش باشد.');
+            if ($this->editingId) {
+                $editing = Category::findOrFail($this->editingId);
+                $parentId = ! empty($form['parent_id']) ? (int) $form['parent_id'] : null;
+                if ($parentId !== null && in_array($parentId, $editing->descendantIds(), true)) {
+                    $this->addError('form.parent_id', $parentId === $editing->id
+                        ? 'دسته نمی‌تواند والد خودش باشد.'
+                        : 'والد انتخاب‌شده زیرمجموعه این دسته است.');
 
-                return;
+                    return;
+                }
             }
             $payload = [
-                'name' => $name, 'slug' => $slug, 'parent_id' => $data['form']['parent_id'] ?: null,
-                'description' => $data['form']['description'] ?: null, 'is_active' => (bool) $data['form']['is_active'],
-                'show_in_menu' => (bool) $data['form']['show_in_menu'], 'sort_order' => (int) $data['form']['sort_order'],
-                'meta_title' => $data['form']['meta_title'] ?: null, 'meta_description' => $data['form']['meta_description'] ?: null,
+                'name' => $name, 'slug' => $slug, 'parent_id' => ($form['parent_id'] ?? null) ?: null,
+                'description' => ($form['description'] ?? '') ?: null,
+                'is_active' => (bool) ($form['is_active'] ?? false),
+                'show_in_menu' => (bool) ($form['show_in_menu'] ?? false),
+                'sort_order' => (int) ($form['sort_order'] ?? 0),
+                'meta_title' => ($form['meta_title'] ?? '') ?: null,
+                'meta_description' => ($form['meta_description'] ?? '') ?: null,
             ];
-            if ($this->editingId && (int) $data['form']['parent_id'] && in_array((int) $data['form']['parent_id'], Category::findOrFail($this->editingId)->descendantIds(), true)) {
-                $this->addError('form.parent_id', 'والد انتخاب‌شده زیرمجموعه این دسته است.');
-
-                return;
-            }
             $model = $this->editingId ? Category::findOrFail($this->editingId) : new Category;
         } elseif ($this->tab === 'brands') {
-            $payload = ['name' => $name, 'slug' => $slug, 'is_active' => (bool) $data['form']['is_active']];
+            $payload = [
+                'name' => $name, 'slug' => $slug,
+                'is_active' => (bool) ($form['is_active'] ?? false),
+            ];
             $model = $this->editingId ? Brand::findOrFail($this->editingId) : new Brand;
         } else {
             $payload = [
-                'name' => $name, 'slug' => $slug, 'description' => $data['form']['description'] ?: null,
-                'is_active' => (bool) $data['form']['is_active'], 'is_featured' => (bool) $data['form']['is_featured'],
-                'sort_order' => (int) $data['form']['sort_order'],
+                'name' => $name, 'slug' => $slug, 'description' => ($form['description'] ?? '') ?: null,
+                'is_active' => (bool) ($form['is_active'] ?? false),
+                'is_featured' => (bool) ($form['is_featured'] ?? false),
+                'sort_order' => (int) ($form['sort_order'] ?? 0),
             ];
             $model = $this->editingId ? Collection::findOrFail($this->editingId) : new Collection;
         }
 
-        if ($slug !== $model->slug) {
-            $table = $model->getTable();
-            $exists = \Illuminate\Support\Facades\DB::table($table)->where('slug', $slug)->when($model->exists, fn ($q) => $q->where('id', '!=', $model->id))->exists();
-            if ($exists) {
-                $slug .= '-'.Str::lower(Str::random(4));
+        $table = $model->getTable();
+        $exists = DB::table($table)->where('slug', $slug)
+            ->when($model->exists, fn ($q) => $q->where('id', '!=', $model->id))->exists();
+        if ($exists) {
+            $slug .= '-'.Str::lower(Str::random(4));
+        }
+        $payload['slug'] = $slug;
+
+        $storedPath = null;
+        try {
+            if ($this->image) {
+                $storedPath = $media->storeImage($this->image, $this->tab === 'brands' ? 'content' : 'categories');
+                $payload[$this->tab === 'brands' ? 'logo' : 'image'] = $storedPath;
             }
-            $payload['slug'] = $slug;
+            $model->fill($payload)->save();
+        } catch (\Throwable $e) {
+            if ($storedPath) {
+                $media->delete($storedPath);
+            }
+            throw $e;
         }
 
-        if ($this->image) {
-            $path = $media->storeImage($this->image, $this->tab === 'brands' ? 'content' : 'categories');
-            $payload[$this->tab === 'brands' ? 'logo' : 'image'] = $path;
-        }
-
-        $model->fill($payload)->save();
         $audit->log($this->tab.'.'.($this->editingId ? 'update' : 'create'), class_basename($model), $model->id, ['name' => $name]);
         $this->showForm = false;
         $this->image = null;
@@ -138,6 +170,7 @@ class Categories extends Component
 
     public function delete(int $id, AuditService $audit): void
     {
+        $this->authorizeAdmin('categories.manage');
         if ($this->tab === 'categories') {
             $model = Category::findOrFail($id);
             if ($model->children()->exists() || $model->products()->exists()) {

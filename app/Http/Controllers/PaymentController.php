@@ -54,7 +54,7 @@ class PaymentController extends Controller
     public function result(Request $request, \App\Models\Order $order)
     {
         abort_unless($order->user_id === $request->user()->id, 403);
-        $order->load('items', 'events');
+        $order->load(['items', 'events' => fn ($q) => $q->where('is_customer_visible', true)]);
 
         return $this->layout('store.order-result', compact('order'), ['title' => 'نتیجه پرداخت | '.setting('store_name', 'الی گالری')]);
     }

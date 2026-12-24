@@ -2,10 +2,10 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Order;
 use App\Models\ReturnRequest;
 use App\Services\AuditService;
-use App\Services\InventoryService;
 use App\Services\NotificationService;
 use App\Services\OrderService;
 use Illuminate\Validation\ValidationException;
@@ -19,7 +19,7 @@ use Livewire\WithPagination;
 #[Title('مدیریت سفارش‌ها')]
 class Orders extends Component
 {
-    use WithPagination;
+    use AuthorizesAdmin, WithPagination;
 
     #[Url(except: '')]
     public string $search = '';
@@ -36,6 +36,8 @@ class Orders extends Component
 
     public string $trackingCode = '';
 
+    public string $internalNote = '';
+
     public function viewOrder(int $id): void
     {
         $this->show = $id;
@@ -43,8 +45,9 @@ class Orders extends Component
         $order = Order::findOrFail($id);
         $this->newStatus = '';
         $this->note = '';
+        $this->internalNote = '';
         $this->trackingCode = (string) $order->tracking_code;
-        $order->events()->where('is_customer_visible', false)->update(['is_customer_visible' => true]);
+        // Privacy: opening an order must NEVER change event visibility.
     }
 
     public function closeOrder(): void
@@ -52,8 +55,21 @@ class Orders extends Component
         $this->show = null;
     }
 
+    public function addInternalNote(OrderService $orders, AuditService $audit): void
+    {
+        $this->authorizeAdmin('orders.manage');
+        $this->resetErrorBag();
+        $data = $this->validate(['internalNote' => ['required', 'string', 'min:2', 'max:500']], ['internalNote.required' => 'متن یادداشت داخلی را وارد کنید.']);
+        $order = Order::findOrFail($this->show);
+        $orders->addInternalEvent($order, $data['internalNote'], auth()->id());
+        $audit->log('order.internal_note', 'Order', $order->id);
+        $this->internalNote = '';
+        $this->dispatch('toast', message: 'یادداشت داخلی ثبت شد و برای مشتری نمایش داده نمی‌شود.', type: 'success');
+    }
+
     public function changeStatus(OrderService $orders, NotificationService $notifications, AuditService $audit): void
     {
+        $this->authorizeAdmin('orders.manage');
         $this->resetErrorBag();
         $order = Order::findOrFail($this->show);
         $this->validate(['newStatus' => ['required', 'string']], ['newStatus.required' => 'وضعیت جدید را انتخاب کنید.']);
@@ -77,35 +93,38 @@ class Orders extends Component
 
     public function updateShipping(int $id, AuditService $audit, NotificationService $notifications): void
     {
+        $this->authorizeAdmin('orders.manage');
         $order = Order::findOrFail($id);
         $data = $this->validate([
             'trackingCode' => ['nullable', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
-        $order->update(['tracking_code' => $data['trackingCode'] ?: $order->tracking_code, 'shipping_note' => $data['note'] ?: $order->shipping_note]);
+        $order->update(['tracking_code' => ($data['trackingCode'] ?? '') ?: $order->tracking_code, 'shipping_note' => ($data['note'] ?? '') ?: $order->shipping_note]);
         $audit->log('order.shipping_update', 'Order', $order->id, ['tracking' => $order->tracking_code]);
         $this->dispatch('toast', message: 'اطلاعات ارسال ذخیره شد.', type: 'success');
     }
 
-    public function handleReturn(int $returnId, string $decision, AuditService $audit, NotificationService $notifications): void
+    public function handleReturn(int $returnId, string $decision, AuditService $audit, NotificationService $notifications, OrderService $orders): void
     {
-        $return = ReturnRequest::with('order')->findOrFail($returnId);
+        $this->authorizeAdmin('orders.manage');
+        $this->resetErrorBag();
         if (! in_array($decision, ['approved', 'rejected', 'completed'], true)) {
             return;
         }
-        $return->update(['status' => $decision]);
-        $order = $return->order;
-        if ($decision === 'approved' && $order) {
-            app(OrderService::class)->transition($order, 'return_requested', 'admin', auth()->id(), 'درخواست مرجوعی تایید شد.');
-        }
-        if ($decision === 'completed' && $order) {
-            $order->refresh();
-            $to = $order->status === 'return_requested' || $order->status === 'delivered' ? 'returned' : null;
-            if ($to && $order->canTransitionTo($to)) {
-                app(OrderService::class)->transition($order, $to, 'admin', auth()->id(), 'کالای مرجوعی دریافت شد.');
-            }
+        $return = ReturnRequest::with('order')->findOrFail($returnId);
+        try {
+            match ($decision) {
+                'approved' => $orders->approveReturn($return, auth()->id()),
+                'rejected' => $orders->rejectReturn($return, auth()->id()),
+                'completed' => $orders->completeReturn($return, auth()->id()),
+            };
+        } catch (ValidationException $e) {
+            $this->addError('return', collect($e->errors())->flatten()->first());
+
+            return;
         }
         $audit->log('order.return_'.$decision, 'ReturnRequest', $return->id);
+        $order = $return->fresh()->order;
         if ($order) {
             $notifications->notify($order->user, 'به‌روزرسانی درخواست مرجوعی', 'وضعیت درخواست مرجوعی سفارش '.$order->order_number.' تغییر کرد.', route('account.orders.show', $order->id));
         }

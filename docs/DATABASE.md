@@ -3,8 +3,8 @@
 ## کلیات
 
 - موتور: MySQL 8 / MariaDB 10.4+، کدگذاری `utf8mb4`، کولیشن `utf8mb4_unicode_ci`، موتور InnoDB.
-- migrationها: چهار فایل در `database/migrations/` که ۶۱ جدول می‌سازند.
-- فایل SQL آماده برای phpMyAdmin: `database/install/eli_schema.sql` (از روی همان migrationها تولید شده؛ روی MySQL واقعی اجرا/تست نشده — پیش از استفاده روی سایت اصلی روی یک پایگاه آزمایشی import کنید).
+- migrationها: پنج فایل در `database/migrations/` که ۶۳ جدول می‌سازند (نسخه ۱.۰.۱: `order_refunds` و `campaign_recipients`، ستون‌های `is_test` و `marketing_opt_in`).
+- فایل SQL آماده برای phpMyAdmin: `database/install/eli_schema.sql` (از روی همان migrationها تولید شده و همه جدول‌ها `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4` دارند؛ workflow تست MySQL 8 در `.github/workflows/mysql-tests.yml` اضافه شده اما اجرای واقعی آن در محیط توسعه انجام نشده — پیش از استفاده روی سایت اصلی روی پایگاه آزمایشی import کنید). DDL در MySQL تراکنشی نیست؛ در صورت خطای midway دیتابیس خالی بسازید و دوباره import کنید یا بلوک `DROP TABLE IF EXISTS` انتهای فایل را اجرا کنید.
 - مبالغ به **تومان** و از نوع `bigint` هستند. هیچ مبلغ اعشاری وجود ندارد.
 
 ## جدول‌ها به تفکیک حوزه

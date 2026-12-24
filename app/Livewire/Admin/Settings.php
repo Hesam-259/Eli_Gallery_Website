@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Services\AuditService;
 use App\Services\SettingsService;
 use Livewire\Attributes\Layout;
@@ -12,12 +13,22 @@ use Livewire\Component;
 #[Title('تنظیمات فروشگاه')]
 class Settings extends Component
 {
+    use AuthorizesAdmin;
+
     public array $form = [];
+
+    private const NUMERIC_KEYS = [
+        'low_stock_threshold', 'loyalty_points_per_toman', 'loyalty_point_value_toman',
+        'loyalty_min_redeem_points', 'loyalty_points_expiry_days', 'referral_reward_points',
+        'referral_referee_points', 'review_edit_days',
+    ];
 
     public function mount(SettingsService $settings): void
     {
-        foreach (['store_name', 'support_phone', 'support_email', 'support_hours', 'store_address', 'currency_label', 'digit_style', 'low_stock_threshold', 'loyalty_points_per_toman', 'loyalty_point_value_toman', 'loyalty_min_redeem_points', 'loyalty_points_expiry_days', 'referral_reward_points', 'referral_referee_points', 'review_edit_days', 'maintenance_message', 'google_verification'] as $key) {
-            $this->form[$key] = $settings->get($key, '');
+        foreach (SettingsService::STORE_KEYS as $key) {
+            if (! in_array($key, ['loyalty_enabled', 'store_closed'], true)) {
+                $this->form[$key] = $settings->get($key, '');
+            }
         }
         $this->form['loyalty_enabled'] = (bool) $settings->get('loyalty_enabled', true);
         $this->form['store_closed'] = (bool) $settings->get('store_closed', false);
@@ -25,8 +36,9 @@ class Settings extends Component
 
     public function save(SettingsService $settings, AuditService $audit): void
     {
+        $this->authorizeAdmin('settings.manage');
         $this->resetErrorBag();
-        $data = $this->validate([
+        $validated = $this->validate([
             'form.store_name' => ['required', 'string', 'max:80'],
             'form.support_phone' => ['nullable', 'string', 'max:30'],
             'form.support_email' => ['nullable', 'email', 'max:190'],
@@ -44,8 +56,25 @@ class Settings extends Component
             'form.review_edit_days' => ['required', 'integer', 'min:0', 'max:365'],
             'form.maintenance_message' => ['nullable', 'string', 'max:500'],
             'form.google_verification' => ['nullable', 'string', 'max:100'],
+            'form.loyalty_enabled' => ['boolean'],
+            'form.store_closed' => ['boolean'],
         ]);
-        $settings->setMany($this->form);
+
+        $form = $validated['form'];
+        $payload = [];
+        foreach (SettingsService::STORE_KEYS as $key) {
+            if (! array_key_exists($key, $form)) {
+                continue;
+            }
+            $value = $form[$key];
+            if (in_array($key, ['loyalty_enabled', 'store_closed'], true)) {
+                $value = (bool) $value;
+            } elseif (in_array($key, self::NUMERIC_KEYS, true)) {
+                $value = (int) $value;
+            }
+            $payload[$key] = $value;
+        }
+        $settings->setMany($payload);
         $audit->log('settings.update');
         $this->dispatch('toast', message: 'تنظیمات ذخیره شد.', type: 'success');
     }

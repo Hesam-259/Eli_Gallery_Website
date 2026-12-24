@@ -55,6 +55,8 @@ return [
     ],
 
     'security' => [
-        'admin_session_minutes' => 120,
+        'admin_session_minutes' => (int) env('ADMIN_SESSION_MINUTES', 120),
+        // Set to true to deliver the CSP in Report-Only mode while tuning in real browsers.
+        'csp_report_only' => (bool) env('CSP_REPORT_ONLY', false),
     ],
 ];

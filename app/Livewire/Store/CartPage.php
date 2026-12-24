@@ -67,8 +67,12 @@ class CartPage extends Component
     public function render(CartService $cart, ShippingService $shipping)
     {
         $totals = $cart->totals();
+        $issues = [];
+        if ($cartModel = $cart->cart(false)) {
+            $issues = $cart->issues($cartModel->items()->with('product', 'variant')->get());
+        }
 
-        return view('livewire.store.cart-page', compact('totals'))
+        return view('livewire.store.cart-page', compact('totals', 'issues'))
             ->title('سبد خرید | '.setting('store_name', 'الی گالری'));
     }
 }
