@@ -62,13 +62,13 @@ foreach ($queries as $q) {
     if (preg_match('/^create table `(loyalty_|referrals)/i', $trimmed)) {
         continue;
     }
-    if (preg_match('/^(alter table|create index)/i', $trimmed) && preg_match('/loyalty_|referral_|referrals/', $line)) {
+    if (preg_match('/^(alter table|create index)/i', $trimmed) && preg_match('/loyalty_|referral_|referrals|referred_by/', $line)) {
         continue;
     }
     if (preg_match('/^create table `(orders|customer_profiles)`/i', $trimmed)) {
         $line = preg_replace('/, `(?:loyalty_[a-z_]+|referral_code|referred_by)` [^,]+(?=,|\))/', '', $line);
     }
-    if (preg_match('/loyalty_|referral_|referrals/', $line)) {
+    if (preg_match('/loyalty_|referral_|referrals|referred_by/', $line)) {
         continue;
     }
     if (stripos(ltrim($line), 'create table') === 0 && stripos($line, 'ENGINE=') === false) {
