@@ -79,7 +79,7 @@ jobs:
         run: |
           for f in /tmp/reset.log /tmp/migrate.log /tmp/seed.log; do
             if [ -s "$f" ]; then
-              echo "::error::$(tail -n 15 "$f" | tr '\n' ' ')"
+              echo "::error::$(grep -m1 -A3 'SQLSTATE' "$f" | tr '\n' ' ' | cut -c1-1500)"
             fi
           done
 
