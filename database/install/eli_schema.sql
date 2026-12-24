@@ -252,6 +252,7 @@ alter table `loyalty_transactions` add `reversal_of_id` bigint unsigned null;
 alter table `loyalty_transactions` add index `loyalty_transactions_reversal_of_id_index`(`reversal_of_id`);
 alter table `return_requests` add `order_status_before` varchar(30) null;
 alter table `return_requests` add `active_lock` tinyint(1) null;
+alter table `return_requests` add index `return_requests_order_id_index`(`order_id`);
 alter table `return_requests` add unique `return_requests_order_id_active_lock_unique`(`order_id`, `active_lock`);
 alter table `campaign_recipients` add `attempts` int unsigned not null default '0';
 alter table `campaign_recipients` add `claimed_at` timestamp null;

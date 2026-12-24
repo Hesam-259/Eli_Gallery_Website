@@ -107,10 +107,10 @@ jobs:
             echo "column $col: $COUNT"
             test "$COUNT" = "1"
           done
-          for idx in "loyalty_transactions.idempotency_key" "return_requests.order_id_active_lock_unique" "campaign_recipients.campaign_id_recipient_key_unique" "order_refunds.order_id_type_unique"; do
-            t=${idx%%.*}; i=${idx#*.}
+          for idx in "loyalty_transactions_idempotency_key_unique:loyalty_transactions" "return_requests_order_id_active_lock_unique:return_requests" "campaign_recipients_campaign_id_recipient_key_unique:campaign_recipients" "order_refunds_order_id_type_unique:order_refunds"; do
+            i=${idx%%:*}; t=${idx#*:}
             COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='eli_import_test' AND table_name='$t' AND index_name='$i' AND non_unique=0;")
-            echo "unique index $idx: $COUNT"
+            echo "unique index $t.$i: $COUNT"
             test "$COUNT" -ge "1"
           done
           FKS=$(SQL "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='eli_import_test';")
