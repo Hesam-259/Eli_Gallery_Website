@@ -31,6 +31,9 @@ return new class extends Migration
         if (! Schema::hasColumn('return_requests', 'active_lock')) {
             Schema::table('return_requests', function (Blueprint $table) {
                 $table->boolean('active_lock')->nullable();
+                // MySQL may bind the order_id foreign key to the composite unique index.
+                // Keep a dedicated index so the unique index can be dropped on rollback.
+                $table->index('order_id', 'return_requests_order_id_index');
                 $table->unique(['order_id', 'active_lock']);
             });
         }
