@@ -94,10 +94,13 @@
 ### ۱۳. تست و ابزار
 - Playwright (`@playwright/test`، `playwright.config.ts`، `tests/e2e/`) و workflow `.github/workflows/browser-tests.yml` اضافه شد.
 - Pint روی ۱۷۴ فایل PASS شد؛ `composer.lock` با `composer update --lock --no-install` همگام شد؛ `npm run build` انجام شد.
-- workflow MySQL گسترش یافت (migration/seeds/rollback/import دستی SQL/بررسی schema و FK + PHPUnit کامل MySQL + job SQLite).
+- workflow MySQL گسترش یافت (migration/seeds/rollback/import دستی SQL/بررسی schema و FK + PHPUnit کامل MySQL + job SQLite) و در GitHub Actions موفق شد.
+- **باگ هم‌زمانی MySQL:** `LoyaltyService::balanceForAccount` داخل تراکنش از read معمولی استفاده می‌کرد و در REPEATABLE READ دو redeem هم‌زمان می‌توانستند موفق شوند؛ با locking read روی دفتر اصلاح شد (`ConcurrencyMysqlTest`).
+- **rollback کامل SQLite/MySQL:** `disableForeignKeyConstraints` در `down()` اسکیمای پایه، حذف ایندکس‌های `is_test`/`reversal_of_id` پیش از drop column و ایندکس اختصاصی `order_id` برای `return_requests` (رفع خطای 1553 MySQL).
 
 ## جمع‌بندی نهایی
 - PHPUnit: **۱۱۷ موفق / ۲ skip / ۷۸۸ assertion**
 - Playwright: **۸ موفق / ۰ خطا**
 - Pint، build، composer validate/audit، npm audit: **موفق**
-- MySQL واقعی و هاست واقعی: **هنوز باید در CI/هاست اجرا شود**
+- MySQL 8 در GitHub Actions: **موفق** (rollback/re-migrate، import SQL، PHPUnit کامل MySQL + SQLite)
+- هاست واقعی: **هنوز باید تست شود**

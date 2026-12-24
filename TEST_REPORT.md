@@ -28,7 +28,8 @@
 - Migration/rollback/re-migrate روی SQLite موقت: موفق.
 
 ### انجام‌نشده / مسدود
-- MySQL 8 واقعی در این محیط نبود؛ workflow `.github/workflows/mysql-tests.yml` (migration/seed/rollback/import SQL/بررسی InnoDB/تست‌ها + job SQLite) باید در GitHub Actions اجرا و تایید شود.
+- **MySQL 8 در GitHub Actions با موفقیت اجرا شد:** workflow `.github/workflows/mysql-tests.yml` شامل migration/seed، full `migrate:reset` + re-migrate + seed، import دستی `eli_schema.sql`، بررسی جدول‌ها/ستون‌ها/ایندکس‌های یکتا/FK، PHPUnit کامل روی MySQL 8 (شامل `ConcurrencyMysqlTest`) و job SQLite — هر دو job موفق. run: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745948
+- Playwright در GitHub Actions نیز موفق بود: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745912
 - تست صف/کرون و هاست واقعی، تست ارسال واقعی پیامک/ایمیل و درگاه پرداخت واقعی.
 - تست بار و Penetration Test حرفه‌ای.
 
@@ -39,6 +40,8 @@
 3. منوی موبایل RTL در عرض ۷۶۸px (که عرض drawer به ۴۳۰px محدود می‌شود) به‌علت اعمال اشتباه selector `.drawer` روی `.drawer-start` بخشی از صفحه را می‌پوشاند؛ اصلاح CSS selector/inset/transform.
 4. `/admin/logs` وقتی رویداد ورود وجود داشت به‌علت نبود رابطه `LoginEvent::user()` خطای ۵۰۰ می‌داد؛ رابطه اضافه و تست رگرسیون اضافه شد.
 5. `down()` مایگریشن `final_hardening` پیش از حذف ستون `reversal_of_id` ایندکس آن را حذف نمی‌کرد و rollback در SQLite خطا می‌داد؛ اصلاح و تست rollback/re-migrate.
+6. **هم‌زمانی امتیاز در MySQL:** خواندن موجودی با SELECT معمولی داخل تراکنش SQLite درست بود اما در MySQL با REPEATABLE READ هر دو درخواست هم‌زمان ۳۰۰ امتیاز را موفق می‌کردند؛ خواندن دفتر با `lockForUpdate()` اصلاح شد و `ConcurrencyMysqlTest` در CI موفق شد.
+7. **rollback روی MySQL/کامل:** حذف FK-safe جدول‌ها (`disableForeignKeyConstraints`)، حذف ایندکس‌های `is_test` و `reversal_of_id` پیش از drop column، و ایندکس اختصاصی `order_id` برای قفل مرجوعی تا MySQL در حذف ایندکس یکتای مرجوعی خطای 1553 ندهد.
 
 ## باگ‌های دورهای پیشین (خلاصه)
 - slug فارسی در `DemoSeeder`، منطق `LoyaltyService::realBalance`، `SearchBox::submit`، انتقال `AuditService`، `Login::verify`، لایوت ویوها، `$menuCategories`، `Staff::save`، ترتیب بررسی قفل نصب‌کننده، `Order::is_test()`، `ShippingMethod` برای استان خالی، `CartService::issues()`، `Campaign::$fillable`.
@@ -46,4 +49,4 @@
 ## باگ‌های باز / محدودیت‌ها
 - 2FA مدیر پیاده‌سازی نشده است.
 - درگاه پرداخت واقعی و SMS واقعی فعال نیستند (عمدی).
-- MySQL 8 واقعی و هاست واقعی هنوز اجرا نشده‌اند.
+- MySQL 8 در CI اجرا و تایید شد؛ هاست واقعی هنوز اجرا نشده است.

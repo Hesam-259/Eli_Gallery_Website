@@ -14,9 +14,9 @@
 | آسیب‌پذیری PHP | `composer audit` | **هیچ advisory امنیتی یافت نشد** |
 | آسیب‌پذیری JS | `npm audit` | **۰ آسیب‌پذیری** |
 | Pint | `vendor/bin/pint --test` | **PASS — ۱۷۴ فایل** |
-| Migration / rollback / re-migrate | SQLite موقت `/tmp/eli-mig.sqlite` | `migrate:fresh --seed` موفق؛ rollback آخرین migration (`2026_12_25_000300_final_hardening`) موفق؛ اجرای مجدد migration موفق |
-| MySQL 8 واقعی | workflow آماده شد | **در محیط محلی MySQL اجرا نشد (مسدود)**؛ `.github/workflows/mysql-tests.yml` باید در GitHub Actions اجرا و تایید شود |
-| Playwright در CI | workflow آماده شد | `.github/workflows/browser-tests.yml` اضافه شد؛ باید در GitHub Actions اجرا شود |
+| Migration / rollback / re-migrate | SQLite موقت + MySQL 8 در CI | `migrate:fresh --seed`، `migrate:reset` کامل، `migrate` و `db:seed` در هر دو SQLite و MySQL موفق |
+| MySQL 8 واقعی | GitHub Actions | **موفق** — اجرای کامل `.github/workflows/mysql-tests.yml` (migration/seed، full reset/re-migrate، import دستی `eli_schema.sql`، بررسی جدول‌ها/ستون‌ها/ایندکس‌ها/FK، PHPUnit کامل روی MySQL 8 + job SQLite): https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745948 |
+| Playwright در CI | GitHub Actions | **موفق** — `.github/workflows/browser-tests.yml`: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745912 |
 | دیپلوی واقعی هاست اشتراکی | — | انجام نشد (نیازمند هاست واقعی) |
 
 ## پوشش تست‌های جدید این دور
@@ -42,7 +42,7 @@
 - `RbacTest`، `OrderPrivacyTest`، `SandboxIsolationTest`، `ShippingAndCartTest`، `AdminCrudSecurityTest`، `SecurityHardeningTest`، `MarketingCampaignTest`، `CartCheckoutTest`، `InstallerAndReviewTest`، `AdminActionsTest`، `LoginFlowTest`، `StorefrontTest`.
 
 ## چیزهایی که هنوز باید قبل از تولید بررسی شود
-1. اجرای workflowهای `MySQL Integration Tests` و `Browser Tests (Playwright)` در GitHub Actions و رفع خطای احتمالی MySQL (در این محیط MySQL اجرا نشد).
+1. workflowهای `Tests (MySQL 8 + SQLite)` و `Browser Tests (Playwright)` در GitHub Actions اجرا و موفق شدند.
 2. تنظیم واقعی `.env` (APP_KEY، DB، SMTP/SMS در صورت نیاز، HTTPS) و حذف `APP_DEBUG=true`.
 3. تعیین Document Root روی `public` یا استفاده از `.htaccess` مطابق `docs/HOSTING_COMPATIBILITY.md`.
 4. تست ارسال واقعی پیامک/ایمیل و درگاه پرداخت واقعی همچنان خارج از محدوده این نسخه است.

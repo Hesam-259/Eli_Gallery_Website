@@ -23,6 +23,6 @@
 
 ## محدودیت‌های شناخته‌شده
 - درگاه پرداخت واقعی و پیامک واقعی همچنان فعال نیستند (عمدی).
-- تست MySQL 8 واقعی در محیط محلی اجرا نشد؛ workflowهای MySQL و Playwright در GitHub Actions باید اجرا/تایید شوند. تست Playwright محلی روی Chromium موفق بود.
+- MySQL 8 در GitHub Actionsبا موفقیت اجرا شد (migration/rollback/re-migrate/import SQL/PHPUnit کامل MySQL و SQLite). Playwright در CI و محلی روی Chromium موفق بود؛ Safari/Firefox و هاست واقعی تست نشده‌اند.
 - تست امنیتی انجام‌شده بازبینی کد + تست خودکار است، نه Penetration Test حرفه‌ای.
 - 2FA مدیر پیاده نشده است؛ فقط ساختار ستون‌ها وجود دارد و ادعایی درباره آن نمی‌شود.
