@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Support\Persian;
 use Illuminate\Http\Request;
 
 class TrackController extends Controller
@@ -18,8 +19,8 @@ class TrackController extends Controller
             'order_number' => ['required', 'string', 'max:40'],
             'mobile' => ['required', 'string', 'max:20'],
         ]);
-        $mobile = \App\Support\Persian::mobile($data['mobile']);
-        $number = \App\Support\Persian::toLatinDigits(strtoupper(trim($data['order_number'])));
+        $mobile = Persian::mobile($data['mobile']);
+        $number = Persian::toLatinDigits(strtoupper(trim($data['order_number'])));
 
         $order = null;
         if ($mobile) {

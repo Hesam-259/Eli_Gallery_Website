@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnforceSessionSecurity;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureStoreOpen;
@@ -17,7 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
-        $middleware->web(append: [EnsureStoreOpen::class]);
+        $middleware->web(append: [EnsureStoreOpen::class, EnforceSessionSecurity::class]);
         $middleware->alias([
             'admin' => EnsureAdmin::class,
             'permission' => EnsurePermission::class,

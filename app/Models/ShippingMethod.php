@@ -25,6 +25,6 @@ class ShippingMethod extends Model
         }
         $regions = array_filter(array_map('trim', explode(',', $this->regions)));
 
-        return $province === null || in_array($province, $regions, true);
+        return $province !== null && trim($province) !== '' && in_array(trim($province), $regions, true);
     }
 }

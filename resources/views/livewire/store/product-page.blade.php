@@ -157,7 +157,7 @@
                 <div class="rounded-2xl overflow-hidden" style="border: 1px solid var(--line)">
                     <details class="group" open>
                         <summary class="cursor-pointer list-none p-4 font-medium flex items-center justify-between">توضیحات محصول <x-icon name="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180" /></summary>
-                        <div class="px-4 pb-4 text-sm leading-8 muted">{!! $product->description !!}</div>
+                        <div class="px-4 pb-4 text-sm leading-8 muted">{!! \App\Support\HtmlSanitizer::clean($product->description) !!}</div>
                     </details>
                     @if ($product->material || $product->fabric_details)
                         <details class="group border-t" style="border-color: var(--line)">

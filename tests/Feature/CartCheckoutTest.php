@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Coupon;
+use App\Models\CouponUsage;
 use App\Models\Order;
+use App\Models\OrderEvent;
+use App\Models\PaymentAttempt;
 use App\Models\Product;
 use App\Models\ShippingMethod;
 use App\Models\User;
@@ -98,14 +102,15 @@ class CartCheckoutTest extends TestCase
         $this->assertSame('paid_test', $order->payment_status);
         $this->assertTrue($order->is_test_transaction);
 
-        // Inventory committed: stock decreased by 2.
-        $this->assertSame($stockBefore - 2, $variant->fresh()->stock_quantity);
-        $this->assertSame($soldBefore + 2, (int) $product->fresh()->sold_count);
+        // Sandbox policy: a test payment must NOT consume real stock or increase real sold_count.
+        $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
+        $this->assertSame($soldBefore, (int) $product->fresh()->sold_count);
+        $this->assertSame(0, (int) $variant->fresh()->reserved_quantity);
 
         // Duplicate callback must not double-apply.
         $again = app(PaymentService::class)->simulate($attempt->fresh(), 'success');
         $this->assertTrue($again['duplicate']);
-        $this->assertSame($stockBefore - 2, $variant->fresh()->stock_quantity);
+        $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
         $this->assertSame(1, Order::where('id', $order->id)->count());
 
         // Loyalty points earned from a test order are NOT part of the real balance.
@@ -128,14 +133,14 @@ class CartCheckoutTest extends TestCase
         $this->assertSame('awaiting_payment', $order->fresh()->status);
 
         // Expire the pending attempt then simulate on a new one: order cancelled, reservation released.
-        \App\Models\PaymentAttempt::whereKey($attempt->id)->update(['status' => 'pending']);
+        PaymentAttempt::whereKey($attempt->id)->update(['status' => 'pending']);
         $this->assertSame('expired', app(PaymentService::class)->simulate($attempt->fresh(), 'expired')['status']);
         $this->assertSame('cancelled', $order->fresh()->status);
         $this->assertSame('unpaid', $order->fresh()->payment_status);
         $this->assertSame($stockBefore, $variant->fresh()->stock_quantity);
     }
 
-    public function test_cancelled_unpaid_order_reverts_points_and_coupon(): void
+    public function test_cancelled_unpaid_order_preserves_real_points_and_coupon_quota(): void
     {
         $user = $this->customer();
         app(LoyaltyService::class)->adjust($user, 500, 'هدیه تست', null, null, false);
@@ -146,13 +151,19 @@ class CartCheckoutTest extends TestCase
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
         $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user, 100);
         $this->assertSame(100, $order->loyalty_points_redeemed);
-        $this->assertSame(400, app(LoyaltyService::class)->realBalance($user));
+        // Sandbox policy: test redemption never subtracts from the real points balance.
+        $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
 
         app(OrderService::class)->cancelUnpaidOrder($order, 'تست لغو');
         $this->assertSame(500, app(LoyaltyService::class)->realBalance($user));
         $this->assertSame('cancelled', $order->fresh()->status);
-        $coupon = \App\Models\Coupon::where('code', 'WELCOME10')->first();
+        $coupon = Coupon::where('code', 'WELCOME10')->first();
         $this->assertSame(0, (int) $coupon->fresh()->used_count);
+        $this->assertSame(0, (int) CouponUsage::where('order_id', $order->id)->where('is_test', false)->count());
+        // Repeated cancellation must be harmless.
+        app(OrderService::class)->cancelUnpaidOrder($order->fresh(), 'تکرار');
+        $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertSame(1, OrderEvent::where('order_id', $order->id)->where('to_status', 'cancelled')->count());
     }
 
     public function test_payment_gateway_page_and_callback_flow(): void

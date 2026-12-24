@@ -8,13 +8,10 @@ use App\Models\User;
 use App\Support\Persian;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
-use RuntimeException;
 
 class OtpService
 {
-    public function __construct(private Sms\SmsManager $sms)
-    {
-    }
+    public function __construct(private Sms\SmsManager $sms) {}
 
     /**
      * Create and send an OTP. Returns [ok, message].

@@ -7,7 +7,7 @@
 
     @if ($showForm && $tab === 'coupons')
         <form wire:submit="save" class="panel space-y-4" style="background: var(--surface-2)">
-            <h2 class="font-semibold">{{ $editingId ? 'ویرایش کد تخفیف' : 'کد تخفیف جدید' }}</h2>
+            <h2 class="font-semibold">{{ $editingId ? ($tab === 'giftcards' ? 'ویرایش کارت هدیه' : 'ویرایش کد تخفیف') : ($tab === 'giftcards' ? 'صدور کارت هدیه' : 'کد تخفیف جدید') }}</h2>
             <div class="grid gap-4 md:grid-cols-3">
                 <div><label class="label" for="cp-code">کد *</label><input id="cp-code" type="text" dir="ltr" class="input ltr-num" wire:model="form.code" required>@error('form.code')<p class="error-text">{{ $message }}</p>@enderror</div>
                 <div><label class="label" for="cp-desc">توضیح</label><input id="cp-desc" type="text" class="input" wire:model="form.description"></div>
@@ -118,7 +118,7 @@
                             <td>{{ toman($g->balance) }}</td>
                             <td class="text-xs muted">{{ $g->expires_at ? jalali($g->expires_at) : 'بدون انقضا' }}</td>
                             <td>@if($g->isValid())<span class="badge badge-success">قابل استفاده</span>@else<span class="badge">غیرفعال/مصرف‌شده</span>@endif</td>
-                            <td><button type="button" class="btn btn-sm btn-ghost" wire:click="toggle('giftcard', {{ $g->id }})">{{ $g->is_active ? 'غیرفعال' : 'فعال' }}</button></td>
+                            <td><div class="flex gap-1 justify-end"><button type="button" class="btn btn-sm btn-soft" wire:click="edit({{ $g->id }})">ویرایش</button><button type="button" class="btn btn-sm btn-ghost" wire:click="toggle('giftcard', {{ $g->id }})">{{ $g->is_active ? 'غیرفعال' : 'فعال' }}</button></div></td>
                         </tr>
                     @empty
                         <tr><td colspan="6" class="text-center muted py-6">کارت هدیه‌ای ثبت نشده است.</td></tr>
@@ -143,9 +143,9 @@
                         <tr wire:key="cm-{{ $c->id }}">
                             <td class="font-medium">{{ $c->name }}<div class="text-xs muted">{{ \Illuminate\Support\Str::limit($c->body, 60) }}</div></td>
                             <td class="text-xs">{{ ['in_app' => 'اعلان داخلی', 'sms' => 'پیامک', 'email' => 'ایمیل'][$c->channel] }} / {{ ['all' => 'همه', 'vip' => 'VIP', 'inactive' => 'غیرفعال', 'abandoned_cart' => 'سبد رها شده', 'newsletter' => 'خبرنامه'][$c->segment] }}</td>
-                            <td><span class="badge {{ $c->status === 'sent' ? 'badge-success' : ($c->status === 'failed' ? 'badge-danger' : 'badge-soft') }}">{{ ['draft' => 'پیش‌نویس', 'sent' => 'ارسال‌شده', 'failed' => 'ناموفق'][$c->status] ?? $c->status }}</span></td>
-                            <td class="ltr-num text-xs">{{ \App\Support\Persian::digits($c->sent_count) }} / {{ \App\Support\Persian::digits($c->recipients_count) }}</td>
-                            <td><div class="flex gap-1 justify-end">@if($c->status !== 'sent')<button type="button" class="btn btn-sm btn-primary" wire:click="sendCampaign({{ $c->id }})" wire:confirm="کمپین برای {{ \App\Support\Persian::digits($segmentCounts[$c->segment] ?? 0) }} گیرنده ارسال شود؟">ارسال</button>@endif<button type="button" class="btn btn-sm btn-soft" wire:click="edit({{ $c->id }})">ویرایش</button></div></td>
+                            <td><span class="badge {{ $c->status === 'sent' ? 'badge-success' : (in_array($c->status, ['failed']) ? 'badge-danger' : (in_array($c->status, ['partial', 'logged']) ? 'badge-warning' : 'badge-soft')) }}">{{ ['draft' => 'پیش‌نویس', 'queued' => 'در صف', 'processing' => 'در حال ارسال', 'sent' => 'ارسال‌شده/پذیرفته‌شده', 'partial' => 'ناقص (برخی ارسال/برخی خطا)', 'logged' => 'فقط ثبت در لاگ (تحویل نشده)', 'failed' => 'ناموفق'][$c->status] ?? $c->status }}</span></td>
+                            <td class="ltr-num text-xs">{{ \App\Support\Persian::digits($c->sent_count) }} / {{ \App\Support\Persian::digits($c->recipients_count) }}@if($c->logged_count) <span class="muted">(لاگ: {{ \App\Support\Persian::digits($c->logged_count) }})</span>@endif @if($c->failed_count) <span class="text-danger">(ناموفق: {{ \App\Support\Persian::digits($c->failed_count) }})</span>@endif @if($c->uncertain_count) <span class="text-danger">(نامشخص: {{ \App\Support\Persian::digits($c->uncertain_count) }})</span>@endif</td>
+                            <td><div class="flex gap-1 justify-end">@if(!in_array($c->status, ['sent', 'queued', 'processing']))<button type="button" class="btn btn-sm btn-primary" wire:click="sendCampaign({{ $c->id }})" wire:confirm="کمپین برای {{ \App\Support\Persian::digits($segmentCounts[$c->segment] ?? 0) }} گیرنده ارسال شود؟">ارسال</button>@endif<button type="button" class="btn btn-sm btn-soft" wire:click="edit({{ $c->id }})">ویرایش</button></div></td>
                         </tr>
                     @empty
                         <tr><td colspan="5" class="text-center muted py-6">کمپینی ثبت نشده است.</td></tr>

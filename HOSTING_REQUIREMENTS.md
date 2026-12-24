@@ -41,3 +41,17 @@ max_execution_time = 60
 - `.env`
 
 باید برای کاربر وب‌سرور قابل نوشتن باشند. برای امنیت، `storage/` و `vendor/` و `.env` نباید از وب قابل دسترسی باشند (با داکیومنت‌روت روی `public/` این تضمین می‌شود).
+
+## به‌روزرسانی v1.0.1
+
+- **PHP:** 8.3 یا بالاتر (تست‌شده با 8.4). افزونه‌های لازم: PDO MySQL، Mbstring، OpenSSL، GD، Fileinfo، Zip.
+- **Node/Composer روی هاست لازم نیست:** بسته `vendor/` و `public/build` را دارد.
+- **صف:** `QUEUE_CONNECTION=database` پیشنهاد می‌شود؛ جاب کمپین‌ها تکه‌ای (۵۰ گیرنده) است. اگر cron/worker ندارید می‌توانید روی هاست از `QUEUE_CONNECTION=sync` استفاده کنید (برای لیست‌های کوچک مناسب است).
+- **cron:** اجرای `php artisan schedule:run` هر دقیقه یا حداقل `php artisan eli:expire` برای آزادسازی رزروهای منقضی.
+- **نشست مدیر:** متغیر `ADMIN_SESSION_MINUTES` (پیش‌فرض ۱۲۰ دقیقه) و `CSP_REPORT_ONLY=false`.
+- **CSP:** هدر غیرنسی؛ اگر وب‌سرور هدر را حذف/دوباره تنظیم می‌کند، نباید CSP داخلی را بازنویسی کند.
+- **Document Root:** باید به `public/` اشاره کند. اگر امکان تغییر Document Root نیست، طبق `docs/HOSTING_COMPATIBILITY.md` فایل‌های `public/` را در `public_html` قرار دهید و مسیرهای `../eli` به ریشه برنامه اشاره کنند؛ **هرگز پوشه `app/`، `vendor/`، `.env` یا `storage/` را مستقیماً در `public_html` قرار ندهید.**
+- **امنیت پس از نصب:** مسیر `/install` با فایل `storage/app/installed.lock` قفل می‌شود؛ توصیه می‌شود `InstallController`/مسیر نصب پس از نصب از دسترس خارج شود.
+- **فایل‌های خصوصی:** `storage/app/private/support` و `storage/app/private/media` نباید از وب قابل دسترسی باشند.
+- **MySQL:** اسکیمای دستی `database/install/eli_schema.sql` حالا `ENGINE=InnoDB` دارد. MySQL DDL تراکنشی نیست؛ در صورت خطای midway دیتابیس خالی بسازید یا بلوک `DROP TABLE` انتهای فایل را اجرا و دوباره import کنید.
+

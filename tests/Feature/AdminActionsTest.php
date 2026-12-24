@@ -10,6 +10,7 @@ use App\Livewire\Admin\Staff;
 use App\Livewire\Admin\Support;
 use App\Models\AdminAuditLog;
 use App\Models\HomepageSection;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\Setting;
@@ -134,7 +135,7 @@ class AdminActionsTest extends TestCase
         $this->assertTrue($writer->is_admin);
         $this->assertSame($role->id, $writer->role_id);
 
-        $perms = \App\Models\Permission::whereIn('slug', ['dashboard.view', 'support.view'])->pluck('id')->all();
+        $perms = Permission::whereIn('slug', ['dashboard.view', 'support.view'])->pluck('id')->all();
         // editingRoleId is not fillable from outside; select through the action.
         Livewire::actingAs($admin)->test(Staff::class)
             ->call('editRole', $role->id)

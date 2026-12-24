@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\InventoryMovement;
 use App\Models\ProductVariant;
 use App\Models\StockReservation;
@@ -18,7 +19,7 @@ use Livewire\WithPagination;
 #[Title('موجودی و انبار')]
 class Inventory extends Component
 {
-    use WithPagination;
+    use AuthorizesAdmin, WithPagination;
 
     #[Url(except: '')]
     public string $search = '';
@@ -36,6 +37,7 @@ class Inventory extends Component
 
     public function startAdjust(int $variantId): void
     {
+        $this->authorizeAdmin('inventory.manage');
         $variant = ProductVariant::findOrFail($variantId);
         $this->adjustId = $variant->id;
         $this->newQuantity = $variant->stock_quantity;
@@ -46,12 +48,18 @@ class Inventory extends Component
 
     public function applyAdjust(InventoryService $inventory, AuditService $audit): void
     {
+        $this->authorizeAdmin('inventory.manage');
         $this->resetErrorBag();
         $data = $this->validate([
             'newQuantity' => ['required', 'integer', 'min:0', 'max:1000000'],
             'reason' => ['required', 'in:admin_adjust,restock,damaged,return,correction'],
             'note' => ['nullable', 'string', 'max:255'],
         ], ['newQuantity.min' => 'موجودی نمی‌تواند منفی باشد.']);
+        if (! $this->adjustId) {
+            $this->addError('newQuantity', 'ابتدا یک تنوع را برای تعدیل انتخاب کنید.');
+
+            return;
+        }
         try {
             $movement = $inventory->adjust($this->adjustId, $data['newQuantity'], $data['reason'], auth()->id(), null, $data['note'] ?: null);
             $audit->log('inventory.adjust', 'ProductVariant', $this->adjustId, ['before' => $movement->quantity_before, 'after' => $movement->quantity_after, 'reason' => $data['reason']]);

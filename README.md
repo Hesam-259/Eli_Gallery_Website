@@ -5,12 +5,16 @@
 
 > **هشدار مهم درباره پرداخت:** در این نسخه فقط **درگاه پرداخت آزمایشی (شبیه‌سازی‌شده)** وجود دارد. هیچ تراکنش واقعی انجام نمی‌شود، همه سفارش‌ها با برچسب «آزمایشی» ثبت می‌شوند و در «درآمد واقعی» گزارش‌ها محاسبه نمی‌شوند. برای فعال‌سازی پرداخت واقعی باید یک آداپتور درگاه جدید نوشته شود.
 
-> **پرداخت واقعی و پیامک واقعی در نسخه ۱.۰.۰ فعال نیستند.** ارسال واقعی پیامک نیازمند تنظیم کلید سرویس‌دهنده است و درگاه پرداخت فقط شبیه‌سازی است.
+> **پرداخت واقعی و پیامک واقعی در نسخه ۱.۰.۱ فعال نیستند.** ارسال واقعی پیامک نیازمند تنظیم کلید سرویس‌دهنده است و درگاه پرداخت فقط شبیه‌سازی است.
 
-## دانلود نسخه تولید (۱.۰.۰)
+## دانلود نسخه تولید (۱.۰.۱)
 
-- **بسته انتشار (برای استقرار روی هاست اشتراکی):** [dist/eli-gallery-v1.0.0.zip](dist/eli-gallery-v1.0.0.zip)
-- **چک‌سام SHA-256 بسته:** [dist/eli-gallery-v1.0.0.zip.sha256](dist/eli-gallery-v1.0.0.zip.sha256)
+- **بسته انتشار v1.0.1 (برای استقرار روی هاست اشتراکی):** [dist/eli-gallery-v1.0.1.zip](dist/eli-gallery-v1.0.1.zip)
+- **چک‌سام SHA-256 بسته:** [dist/eli-gallery-v1.0.1.zip.sha256](dist/eli-gallery-v1.0.1.zip.sha256)
+- **یادداشت انتشار:** [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)
+- **گزارش رفع باگ‌ها:** [BUG_FIX_REPORT.md](BUG_FIX_REPORT.md)
+- **گزارش نهایی QA:** [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md)
+- **نسخه قبلی (حفظ‌شده برای مقایسه/بازگشت):** [dist/eli-gallery-v1.0.0.zip](dist/eli-gallery-v1.0.0.zip)
 - **اسکیمای پایگاه داده (MySQL):** [database/install/eli_schema.sql](database/install/eli_schema.sql)
 
 بسته ZIP برای استقرار روی هاست اشتراکی است و شامل `vendor/` و فایل‌های build شده `public/build` است. مخزن سورس برای توسعه، بازبینی و اجرای تست است.
@@ -18,14 +22,14 @@
 برای بررسی سالم بودن بسته پس از دانلود:
 
 ```bash
-sha256sum eli-gallery-v1.0.0.zip
-# خروجی باید برابر با مقدار داخل فایل eli-gallery-v1.0.0.zip.sha256 باشد
+sha256sum eli-gallery-v1.0.1.zip
+# خروجی باید برابر با مقدار داخل فایل eli-gallery-v1.0.1.zip.sha256 باشد
 ```
 
 یا اگر فایل `.sha256` را کنار ZIP دانلود کردید:
 
 ```bash
-sha256sum -c eli-gallery-v1.0.0.zip.sha256
+sha256sum -c eli-gallery-v1.0.1.zip.sha256
 ```
 
 ## لینک‌های مهم
@@ -37,7 +41,10 @@ sha256sum -c eli-gallery-v1.0.0.zip.sha256
 | سازگاری با هاست (SpaceIran/DirectAdmin) | [docs/HOSTING_COMPATIBILITY.md](docs/HOSTING_COMPATIBILITY.md) |
 | پیش‌نیازهای هاست | [docs/HOSTING_REQUIREMENTS.md](docs/HOSTING_REQUIREMENTS.md) |
 | گزارش تست | [TEST_REPORT.md](TEST_REPORT.md) |
+| تست مرورگر | `npm run build && npx playwright test` (Playwright/Chromium؛ جزئیات در [docs/TESTING.md](docs/TESTING.md)) |
 | گزارش امنیتی | [SECURITY_REPORT.md](SECURITY_REPORT.md) |
+| گزارش رفع باگ‌ها | [BUG_FIX_REPORT.md](BUG_FIX_REPORT.md) |
+| گزارش نهایی QA | [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md) |
 | رفع اشکال | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | بسته انتشار | [dist/eli-gallery-v1.0.0.zip](dist/eli-gallery-v1.0.0.zip) |
 | اسکیمای SQL | [database/install/eli_schema.sql](database/install/eli_schema.sql) |

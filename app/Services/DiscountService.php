@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Coupon;
 use App\Models\User;
@@ -37,7 +36,6 @@ class DiscountService
     public function validateCoupon(Coupon $coupon, ?User $user, Collection $items): array
     {
         $subtotal = $this->subtotal($items);
-        $now = now();
 
         if (! $coupon->is_active) {
             return $this->fail('این کد تخفیف فعال نیست.');
@@ -48,6 +46,7 @@ class DiscountService
         if ($coupon->ends_at && $coupon->ends_at->isPast()) {
             return $this->fail('این کد تخفیف منقضی شده است.');
         }
+        // used_count only tracks real (non-test) completed/active usages.
         if ($coupon->usage_limit !== null && $coupon->used_count >= $coupon->usage_limit) {
             return $this->fail('ظرفیت استفاده از این کد تخفیف پر شده است.');
         }
@@ -55,7 +54,8 @@ class DiscountService
             return $this->fail('حداقل مبلغ سفارش برای این کد '.toman($coupon->min_order_total).' است.');
         }
         if ($user) {
-            $used = $coupon->usages()->where('user_id', $user->id)->count();
+            // Sandbox (test) usages never exhaust the real per-customer quota.
+            $used = $coupon->usages()->where('user_id', $user->id)->where('is_test', false)->count();
             if ($used >= $coupon->per_user_limit) {
                 return $this->fail('شما قبلا از این کد تخفیف استفاده کرده‌اید.');
             }
@@ -76,7 +76,7 @@ class DiscountService
      */
     public function bestAutomatic(?User $user, Collection $items): ?array
     {
-        $coupons = Coupon::where('is_automatic', true)->where('is_active', true)->get();
+        $coupons = Coupon::where('is_automatic', true)->where('is_active', true)->orderBy('id')->get();
         $best = null;
         foreach ($coupons as $coupon) {
             $res = $this->validateCoupon($coupon, $user, $items);
@@ -114,10 +114,10 @@ class DiscountService
             return 0;
         }
         $discount = $coupon->type === 'percent'
-            ? (int) floor($eligible * min(100, $coupon->value) / 100)
-            : (int) $coupon->value;
+            ? (int) floor($eligible * min(100, max(0, (int) $coupon->value)) / 100)
+            : (int) max(0, (int) $coupon->value);
         if ($coupon->max_discount) {
-            $discount = min($discount, $coupon->max_discount);
+            $discount = min($discount, (int) $coupon->max_discount);
         }
 
         return max(0, min($discount, $eligible));

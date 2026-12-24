@@ -2,12 +2,14 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Services\AuditService;
 use App\Services\MediaService;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -18,7 +20,7 @@ use Livewire\WithFileUploads;
 #[Title('پشتیبانی مشتریان')]
 class Support extends Component
 {
-    use WithFileUploads;
+    use AuthorizesAdmin, WithFileUploads;
 
     #[Url(except: '')]
     public string $status = 'open';
@@ -34,6 +36,7 @@ class Support extends Component
 
     public function select(int $id): void
     {
+        $this->authorizeAdmin('support.manage');
         $conversation = SupportConversation::findOrFail($id);
         $this->selectedId = $conversation->id;
         $this->resetErrorBag();
@@ -42,6 +45,10 @@ class Support extends Component
 
     public function assignToMe(): void
     {
+        $this->authorizeAdmin('support.manage');
+        if (! $this->selectedId) {
+            return;
+        }
         $conversation = SupportConversation::findOrFail($this->selectedId);
         $conversation->update(['assigned_to' => auth()->id()]);
         $this->dispatch('toast', message: 'گفتگو به شما اختصاص یافت.', type: 'success');
@@ -49,6 +56,10 @@ class Support extends Component
 
     public function setStatus(string $status): void
     {
+        $this->authorizeAdmin('support.manage');
+        if (! $this->selectedId || ! in_array($status, ['open', 'pending', 'resolved'], true)) {
+            return;
+        }
         $conversation = SupportConversation::findOrFail($this->selectedId);
         $conversation->update(['status' => $status]);
         app(AuditService::class)->log('support.status', 'SupportConversation', $conversation->id, ['status' => $status]);
@@ -57,6 +68,7 @@ class Support extends Component
 
     public function send(MediaService $media, NotificationService $notifications, AuditService $audit): void
     {
+        $this->authorizeAdmin('support.manage');
         $this->resetErrorBag();
         if (! $this->selectedId) {
             return;
@@ -71,7 +83,7 @@ class Support extends Component
         if ($this->attachment) {
             try {
                 $file = $media->storeAttachment($this->attachment);
-            } catch (\Illuminate\Validation\ValidationException $e) {
+            } catch (ValidationException $e) {
                 $this->addError('attachment', collect($e->errors())->flatten()->first());
 
                 return;
@@ -101,6 +113,7 @@ class Support extends Component
 
     public function attachmentData(int $messageId): ?array
     {
+        $this->authorizeAdmin('support.view');
         $message = SupportMessage::find($messageId);
         if (! $message || ! $message->attachment_path) {
             return null;

@@ -21,6 +21,7 @@ class Address extends Model
     public function toSnapshot(): array
     {
         return [
+            'address_id' => $this->id,
             'receiver_name' => $this->receiver_name,
             'receiver_mobile' => $this->receiver_mobile,
             'province' => $this->province,

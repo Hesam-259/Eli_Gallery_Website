@@ -2,15 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\PaymentAttempt;
 use App\Services\PaymentService;
 use Illuminate\Http\Request;
 
 class PaymentController extends Controller
 {
-    public function __construct(private PaymentService $payments)
-    {
-    }
+    public function __construct(private PaymentService $payments) {}
 
     /**
      * Test gateway page. Clearly labelled as a simulation; no money moves.
@@ -51,10 +50,10 @@ class PaymentController extends Controller
         return redirect()->route('payment.result', $order);
     }
 
-    public function result(Request $request, \App\Models\Order $order)
+    public function result(Request $request, Order $order)
     {
         abort_unless($order->user_id === $request->user()->id, 403);
-        $order->load('items', 'events');
+        $order->load(['items', 'events' => fn ($q) => $q->where('is_customer_visible', true)]);
 
         return $this->layout('store.order-result', compact('order'), ['title' => 'نتیجه پرداخت | '.setting('store_name', 'الی گالری')]);
     }

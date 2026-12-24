@@ -2,9 +2,9 @@
 
 namespace App\Services;
 
-use App\Models\Order;
 use App\Models\ShippingMethod;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class ShippingService
 {
@@ -33,12 +33,34 @@ class ShippingService
             return 0;
         }
 
-        return match ($method->type) {
-            'quantity' => (int) ($method->base_cost + $method->per_unit_cost * $quantity),
-            // Weight-based: we do not store per-item weight yet, so each unit is estimated as 500g.
-            'weight' => (int) ($method->base_cost + $method->per_unit_cost * (int) ceil($quantity * 0.5)),
+        $cost = match ($method->type) {
+            'quantity' => (int) $method->base_cost + (int) $method->per_unit_cost * max(0, $quantity),
+            // Weight-based: per-item weight is not stored yet, so each unit is estimated as 500g.
+            'weight' => (int) $method->base_cost + (int) $method->per_unit_cost * (int) ceil(max(0, $quantity) * 0.5),
             default => (int) $method->base_cost,
         };
+
+        return max(0, $cost);
+    }
+
+    /**
+     * Validate that a shipping method can be used for this order inside the
+     * order creation transaction. Never trust the browser supplied method id.
+     */
+    public function assertEligible(ShippingMethod $method, ?string $province, int $subtotal, int $quantity): void
+    {
+        if (! $method->exists || ! $method->is_active) {
+            throw ValidationException::withMessages(['shipping' => 'روش ارسال انتخاب‌شده در دسترس نیست.']);
+        }
+        if (! $method->availableForProvince($province)) {
+            throw ValidationException::withMessages(['shipping' => 'روش ارسال انتخاب‌شده برای استان مقصد در دسترس نیست.']);
+        }
+        if ($method->min_order_total && $subtotal < $method->min_order_total) {
+            throw ValidationException::withMessages(['shipping' => 'حداقل مبلغ سفارش برای این روش ارسال '.toman($method->min_order_total).' است.']);
+        }
+        if ($this->cost($method, $subtotal, $quantity) < 0) {
+            throw ValidationException::withMessages(['shipping' => 'هزینه روش ارسال نامعتبر است.']);
+        }
     }
 
     public function cheapestEstimate(int $subtotal, int $quantity): int

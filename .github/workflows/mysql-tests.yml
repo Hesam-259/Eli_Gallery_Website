@@ -1,0 +1,197 @@
+name: Tests (MySQL 8 + SQLite)
+
+on:
+  push:
+    branches: [main, 'fix/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  mysql:
+    name: MySQL 8 integration + full PHPUnit suite
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: eli_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, mbstring, openssl, gd, fileinfo, zip, pcntl, posix
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Install and build frontend assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+
+      - name: Run migrations and seeders against MySQL 8
+        env: &mysql_env
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: eli_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          php artisan migrate:fresh --seed --force
+          php artisan migrate:status
+
+      - name: Test full rollback and re-migrate
+        env: *mysql_env
+        run: |
+          set -o pipefail
+          php artisan migrate:reset --force 2>&1 | tee /tmp/reset.log
+          php artisan migrate --force 2>&1 | tee /tmp/migrate.log
+          php artisan db:seed --force 2>&1 | tee /tmp/seed.log
+
+      - name: Report migration failure details
+        if: failure()
+        run: |
+          for f in /tmp/reset.log /tmp/migrate.log /tmp/seed.log; do
+            if [ -s "$f" ]; then
+              echo "::error::$(grep -m1 -A3 'SQLSTATE' "$f" | tr '\n' ' ' | cut -c1-1500)"
+            fi
+          done
+
+      - name: Import generated SQL schema into an empty database
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot -e "DROP DATABASE IF EXISTS eli_import_test; CREATE DATABASE eli_import_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          mysql -h 127.0.0.1 -uroot -proot eli_import_test < database/install/eli_schema.sql
+          TABLES=$(mysql -N -h 127.0.0.1 -uroot -proot eli_import_test -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='eli_import_test';")
+          echo "Imported tables: $TABLES"
+          test "$TABLES" -ge 63
+          mysql -N -h 127.0.0.1 -uroot -proot eli_import_test -e "SELECT table_name, engine FROM information_schema.tables WHERE table_schema='eli_import_test' AND engine <> 'InnoDB';" | tee /tmp/non_innodb.txt
+          test ! -s /tmp/non_innodb.txt
+
+      - name: Verify expected tables, columns, indexes and foreign keys after manual SQL import
+        run: |
+          SQL() { mysql -N -h 127.0.0.1 -uroot -proot eli_import_test -e "$1"; }
+          for table in users orders order_items order_events payment_attempts inventory_movements stock_reservations return_requests order_refunds loyalty_accounts loyalty_transactions coupons coupon_usages gift_cards gift_card_transactions referrals campaigns campaign_recipients newsletter_subscribers settings; do
+            COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='eli_import_test' AND table_name='$table';")
+            echo "table $table: $COUNT"
+            test "$COUNT" = "1"
+          done
+          for col in "loyalty_transactions.idempotency_key" "loyalty_transactions.reversal_of_id" "return_requests.order_status_before" "return_requests.active_lock" "campaign_recipients.attempts" "campaign_recipients.claimed_at" "campaign_recipients.claimed_by" "campaigns.uncertain_count" "coupon_usages.is_test" "customer_profiles.marketing_opt_in"; do
+            t=${col%%.*}; c=${col#*.}
+            COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='eli_import_test' AND table_name='$t' AND column_name='$c';")
+            echo "column $col: $COUNT"
+            test "$COUNT" = "1"
+          done
+          for idx in "loyalty_transactions_idempotency_key_unique:loyalty_transactions" "return_requests_order_id_active_lock_unique:return_requests" "campaign_recipients_campaign_id_recipient_key_unique:campaign_recipients" "order_refunds_order_id_type_unique:order_refunds"; do
+            i=${idx%%:*}; t=${idx#*:}
+            COUNT=$(SQL "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='eli_import_test' AND table_name='$t' AND index_name='$i' AND non_unique=0;")
+            echo "unique index $t.$i: $COUNT"
+            test "$COUNT" -ge "1"
+          done
+          FKS=$(SQL "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='eli_import_test';")
+          echo "foreign keys: $FKS"
+          test "$FKS" -ge 20
+
+      - name: Verify migrations are marked as run after manual SQL import
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: eli_import_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          php artisan migrate --force
+          php artisan migrate:status
+
+      - name: Run full PHPUnit suite against MySQL 8
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: eli_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          set -o pipefail
+          php artisan test --compact | tee /tmp/phpunit-mysql.txt
+          {
+            echo "### MySQL 8 PHPUnit result"
+            echo '```'
+            tail -n 6 /tmp/phpunit-mysql.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report MySQL PHPUnit failure details
+        if: failure()
+        run: |
+          if [ -s /tmp/phpunit-mysql.txt ]; then
+            echo "::error::$(grep -E 'FAILED|Tests:|Duration:|SQLSTATE|Error|Exception|Failed asserting' /tmp/phpunit-mysql.txt | head -40 | tr '\n' ' ' | cut -c1-6000)"
+          fi
+
+  sqlite:
+    name: SQLite compatibility full PHPUnit suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, sqlite3, mbstring, openssl, gd, fileinfo, zip, pcntl, posix
+          coverage: none
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+
+      - name: Run full PHPUnit suite against SQLite in-memory
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+        run: |
+          set -o pipefail
+          php artisan test --compact | tee /tmp/phpunit-sqlite.txt
+          {
+            echo "### SQLite PHPUnit result"
+            echo '```'
+            tail -n 6 /tmp/phpunit-sqlite.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PHPUnit logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phpunit-sqlite-log
+          path: /tmp/phpunit-sqlite.txt

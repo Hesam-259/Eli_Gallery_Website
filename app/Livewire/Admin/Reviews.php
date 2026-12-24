@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Product;
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Review;
 use App\Services\AuditService;
 use Livewire\Attributes\Layout;
@@ -15,7 +15,7 @@ use Livewire\WithPagination;
 #[Title('مدیریت نظرات')]
 class Reviews extends Component
 {
-    use WithPagination;
+    use AuthorizesAdmin, WithPagination;
 
     #[Url(except: '')]
     public string $status = 'pending';
@@ -28,6 +28,7 @@ class Reviews extends Component
 
     public function moderate(int $id, string $decision, AuditService $audit): void
     {
+        $this->authorizeAdmin('reviews.manage');
         $review = Review::with('product')->findOrFail($id);
         if (! in_array($decision, ['approved', 'rejected', 'pending'], true)) {
             return;
@@ -44,6 +45,7 @@ class Reviews extends Component
 
     public function delete(int $id, AuditService $audit): void
     {
+        $this->authorizeAdmin('reviews.manage');
         $review = Review::with('product')->find($id);
         if ($review) {
             $product = $review->product;

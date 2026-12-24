@@ -8,9 +8,7 @@ use App\Services\Sms\SmsManager;
 
 class NotificationService
 {
-    public function __construct(private SmsManager $sms, private AuditService $audit)
-    {
-    }
+    public function __construct(private SmsManager $sms, private AuditService $audit) {}
 
     /**
      * Create an in-app notification and optionally try SMS delivery.

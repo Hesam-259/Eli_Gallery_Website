@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AdminAuditLog;
 use App\Models\LoginEvent;
+use App\Models\User;
 use App\Services\Sms\SmsManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,7 +25,7 @@ class AdminAuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = \App\Models\User::where('email', $data['email'])->where('is_admin', true)->first();
+        $user = User::where('email', $data['email'])->where('is_admin', true)->first();
         $ok = $user && $user->is_active && Hash::check($data['password'], (string) $user->password);
 
         LoginEvent::create([

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Campaign extends Model
 {
-    protected $fillable = ['name', 'channel', 'segment', 'subject', 'body', 'status', 'recipients_count', 'sent_count', 'scheduled_at', 'sent_at'];
+    protected $fillable = ['name', 'channel', 'segment', 'subject', 'body', 'status', 'recipients_count', 'sent_count', 'failed_count', 'logged_count', 'uncertain_count', 'scheduled_at', 'sent_at'];
 
     protected function casts(): array
     {

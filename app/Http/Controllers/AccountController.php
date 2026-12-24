@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Address;
+use App\Models\LoyaltyTier;
 use App\Models\Order;
 use App\Models\RecentlyViewed;
+use App\Models\Referral;
 use App\Models\ReturnRequest;
 use App\Models\UserNotification;
 use App\Services\CartService;
 use App\Services\LoyaltyService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -53,15 +55,46 @@ class AccountController extends Controller
 
     public function returnStore(Request $request, Order $order)
     {
-        abort_unless($order->user_id === $request->user()->id, 403);
+        abort_unless((int) $order->user_id === (int) $request->user()->id, 403);
         $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:1000']]);
-        if (! in_array($order->status, ['delivered', 'shipped'], true)) {
-            throw ValidationException::withMessages(['reason' => 'درخواست مرجوعی فقط برای سفارش‌های ارسال‌شده یا تحویل‌شده ممکن است.']);
+        $windowDays = (int) setting('return_window_days', 7);
+
+        try {
+            DB::transaction(function () use ($order, $request, $data, $windowDays) {
+                $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+                abort_unless((int) $locked->user_id === (int) $request->user()->id, 403);
+
+                if ($windowDays <= 0) {
+                    throw ValidationException::withMessages(['reason' => 'امکان ثبت درخواست مرجوعی برای این فروشگاه فعال نیست.']);
+                }
+                // Store policy: return requests are only accepted after delivery,
+                // within the configured window counted from delivered_at.
+                if ($locked->status !== 'delivered' || ! $locked->delivered_at) {
+                    throw ValidationException::withMessages(['reason' => 'درخواست مرجوعی فقط پس از تحویل سفارش ممکن است.']);
+                }
+                if (! $locked->isPaid()) {
+                    throw ValidationException::withMessages(['reason' => 'برای سفارش پرداخت‌نشده امکان مرجوعی وجود ندارد.']);
+                }
+                $deadline = $locked->delivered_at->copy()->addDays($windowDays)->endOfDay();
+                if (now()->gt($deadline)) {
+                    throw ValidationException::withMessages(['reason' => 'مهلت '.$windowDays.' روزه مرجوعی پس از تحویل به پایان رسیده است.']);
+                }
+                if ($locked->returnRequests()->whereIn('status', ['pending', 'approved'])->exists()) {
+                    throw ValidationException::withMessages(['reason' => 'برای این سفارش قبلا درخواست مرجوعی فعال ثبت شده است.']);
+                }
+                // active_lock=1 + unique(order_id, active_lock) prevents two
+                // concurrent requests from both passing the check above.
+                ReturnRequest::create([
+                    'order_id' => $locked->id,
+                    'user_id' => $request->user()->id,
+                    'reason' => $data['reason'],
+                    'status' => 'pending',
+                    'active_lock' => true,
+                ]);
+            });
+        } catch (QueryException $e) {
+            throw ValidationException::withMessages(['reason' => 'برای این سفارش قبلا درخواست مرجوعی فعال ثبت شده است.']);
         }
-        if ($order->returnRequests()->whereIn('status', ['pending', 'approved'])->exists()) {
-            throw ValidationException::withMessages(['reason' => 'برای این سفارش قبلا درخواست مرجوعی ثبت شده است.']);
-        }
-        ReturnRequest::create(['order_id' => $order->id, 'user_id' => $request->user()->id, 'reason' => $data['reason']]);
 
         return back()->with('status', 'درخواست مرجوعی شما ثبت شد و توسط پشتیبانی بررسی می‌شود.');
     }
@@ -72,9 +105,9 @@ class AccountController extends Controller
         $account = $loyalty->accountFor($user);
         $tier = $loyalty->tierFor($account);
         $transactions = $account->transactions()->limit(50)->get();
-        $tiers = \App\Models\LoyaltyTier::where('is_active', true)->orderBy('min_points')->get();
+        $tiers = LoyaltyTier::where('is_active', true)->orderBy('min_points')->get();
         $balance = $loyalty->realBalance($user);
-        $referrals = \App\Models\Referral::where('referrer_id', $user->id)->with('referee')->latest()->get();
+        $referrals = Referral::where('referrer_id', $user->id)->with('referee')->latest()->get();
 
         return view('store.account.loyalty', compact('account', 'tier', 'transactions', 'tiers', 'balance', 'referrals'));
     }

@@ -15,6 +15,8 @@ return [
 
     'name' => env('APP_NAME', 'Eli Gallery'),
 
+    'version' => '1.0.1',
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

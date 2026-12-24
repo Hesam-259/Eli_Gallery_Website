@@ -29,7 +29,7 @@ class Order extends Model
         'ready_for_shipment' => ['shipped', 'cancelled'],
         'shipped' => ['delivered', 'return_requested'],
         'delivered' => ['return_requested', 'returned'],
-        'return_requested' => ['returned', 'refund_pending', 'delivered'],
+        'return_requested' => ['returned', 'refund_pending', 'delivered', 'shipped'],
         'returned' => ['refund_pending', 'refunded'],
         'refund_pending' => ['refunded'],
         'cancelled' => ['refund_pending', 'refunded'],

@@ -8,6 +8,14 @@
     $canonicalUrl = $canonical ?? url()->current();
     $ogImg = $ogImage ?? asset('images/demo/hero.jpg');
     $ogType = $ogType ?? 'website';
+    $fallbackCollection = null;
+    try {
+        $fallbackCollection = \App\Models\Collection::where('is_active', true)->orderBy('sort_order')->first();
+    } catch (\Throwable) {
+    }
+    $collectionLink = $fallbackCollection ? route('collection.show', $fallbackCollection->slug) : route('products.index');
+    $collectionLabel = $fallbackCollection?->name ?: 'کالکشن‌ها';
+    $cspNonce = request()->attributes->get('csp_nonce');
     $orgSchema = [
         '@context' => 'https://schema.org',
         '@type' => 'Organization',
@@ -41,10 +49,11 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="theme-color" content="{{ $resolvedTheme === 'light' ? '#FAF6F0' : '#2B161B' }}">
     <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
     <link rel="icon" type="image/png" href="{{ asset('icons/icon-192.png') }}">
     <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
     <link rel="preload" href="{{ asset('fonts/Vazirmatn-Regular.woff2') }}" as="font" type="font/woff2" crossorigin>
-    <script>
+    <script nonce="{{ $cspNonce }}">
         (function () {
             try {
                 var pref = localStorage.getItem('eli-theme') || @json($pref);
@@ -54,20 +63,30 @@
             } catch (e) {}
         })();
     </script>
-    <style>
+    <style nonce="{{ $cspNonce }}">
         :root { --accent: {{ setting('color_light_primary', '#7A2E3B') }}; --accent-2: {{ setting('color_light_accent', '#B98B5E') }}; --bg: {{ setting('color_light_bg', '#FAF6F0') }}; }
         [data-theme='dark'] { --accent: {{ setting('color_dark_primary', '#D9A5A5') }}; --bg: {{ setting('color_dark_bg', '#14110F') }}; }
         [data-theme='signature'] { --accent: {{ setting('color_signature_primary', '#E3B7A0') }}; --bg: {{ setting('color_signature_bg', '#2B161B') }}; }
     </style>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
-    <script type="application/ld+json">{!! json_encode($orgSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}</script>
+    <script type="application/ld+json" nonce="{{ $cspNonce }}">{!! json_encode($orgSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}</script>
     @if (! empty($jsonLd))
-        <script type="application/ld+json">{!! json_encode($jsonLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}</script>
+        <script type="application/ld+json" nonce="{{ $cspNonce }}">{!! json_encode($jsonLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}</script>
     @endif
 </head>
 <body class="min-h-screen flex flex-col">
 <a href="#main" class="skip-link">رفتن به محتوای اصلی</a>
+
+@if (session('cart_warnings'))
+    <div class="container-eli pt-4">
+        <div class="panel text-sm leading-8" style="background: color-mix(in srgb, var(--warning) 12%, transparent); border: 1px dashed var(--warning)">
+            @foreach ((array) session('cart_warnings') as $warning)
+                <div>{{ $warning }}</div>
+            @endforeach
+        </div>
+    </div>
+@endif
 
 @if (setting('announcement_active', true) && setting('announcement_text'))
     <div class="announcement" role="status">{{ setting('announcement_text') }}</div>
@@ -82,7 +101,7 @@
                 </button>
                 <a href="{{ route('home') }}" class="flex items-center gap-2.5 no-underline" aria-label="{{ $storeName }}">
                     <span class="w-10 h-10 rounded-full grid place-items-center font-bold text-lg" style="background: var(--accent); color: var(--accent-ink); font-family: var(--font-serif)">E</span>
-                    <span class="leading-tight">
+                    <span class="leading-tight hidden sm:block">
                         <span class="block font-bold text-[1.05rem] tracking-tight" style="color: var(--ink)">{{ setting('logo_text', 'الی گالری') }}</span>
                         <span class="block text-[9px] tracking-[.32em]" style="color: var(--muted); font-family: var(--font-serif)">{{ setting('logo_english', 'ELI GALLERY') }}</span>
                     </span>
@@ -106,8 +125,8 @@
                                     </ul>
                                 </div>
                             @endforeach
-                            <a href="{{ route('collection.show', 'autumn-winter') }}" class="col-span-1 relative rounded-2xl overflow-hidden group editorial-frame" style="min-height: 190px">
-                                <img src="{{ asset('images/demo/coat.jpg') }}" alt="کالکشن پاییز و زمستان" class="absolute inset-0 w-full h-full object-cover" loading="lazy" width="880" height="1184">
+                            <a href="{{ $collectionLink }}" class="col-span-1 relative rounded-2xl overflow-hidden group editorial-frame" style="min-height: 190px">
+                                <img src="{{ asset('images/demo/coat.jpg') }}" alt="{{ $collectionLabel }}" class="absolute inset-0 w-full h-full object-cover" loading="lazy" width="880" height="1184">
                                 <span class="absolute inset-0" style="background: linear-gradient(to top, rgb(20 14 10 / .75), transparent 70%)"></span>
                                 <span class="absolute bottom-4 start-4 text-white font-semibold">کالکشن پاییز و زمستان</span>
                             </a>

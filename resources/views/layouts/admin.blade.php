@@ -26,10 +26,11 @@
     <meta name="robots" content="noindex, nofollow">
     <title>{{ $title ?? 'پنل مدیریت' }} | {{ setting('store_name', 'الی گالری') }}</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
     <link rel="icon" type="image/png" href="{{ asset('icons/icon-192.png') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
-    <style>
+    <style nonce="{{ request()->attributes->get('csp_nonce') }}">
         [x-cloak] { display: none !important; }
         .admin-main { padding: clamp(1rem, 2.5vw, 2rem); }
     </style>

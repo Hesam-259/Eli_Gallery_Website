@@ -1,59 +1,52 @@
-# گزارش تست
+# گزارش تست — Eli Gallery v1.0.1
 
-## اجرای خودکار
+## اجرای نهایی (بازبینی کامل v1.0.1)
 
-- دستور: `php artisan test`
-- محيط: PHP 8.4.23، PHPUnit 12، SQLite `:memory:`، `APP_ENV=testing`، `CACHE_STORE=array`، `SESSION_DRIVER=array`، `MAIL_MAILER=array`، `QUEUE_CONNECTION=sync`
-- نتیجه: **۴۴ تست موفق، ۱۹۲ assertion، ۰ خطا** (آخرین اجرا پس از همه تغییرات کد)
+### PHPUnit
+- دستور: `php artisan test --compact`
+- محیط: PHP 8.4.23، PHPUnit 12، SQLite `:memory:`، `QUEUE_CONNECTION=sync`، `MAIL_MAILER=array`
+- نتیجه: **۱۱۷ تست موفق، ۲ skipped، ۷۸۸ assertion، ۰ خطا** (حدود ۴۱ ثانیه)
+- ۲ تست skip شده فقط `ConcurrencyMysqlTest` است که به MySQL واقعی و `pcntl` نیاز دارد و در workflow MySQL اجرا می‌شود.
 
-| گروه | تعداد تست | نمونه پوشش |
-|---|---|---|
-| Unit — Persian/Jalali | ۵ | نرمال‌سازی «ي/ك»، ارقام، موبایل، تبدیل جلالی ۱۴۰۳/۰۱/۰۱، قالب‌بندی |
-| Example | ۱ | صفحه اصلی با پایگاه داده خالی |
-| Storefront | ۸ | صفحات عمومی، جستجوی فارسی، sitemap، ریدایرکت مهمان، ۴۰۳ مشتری در پنل، ۲۰۰ هر ۱۵ صفحه مدیریت (شامل ۳۰۴؟ — در تست ۱۵ مسیر بررسی شد) |
-| LoginFlow | ۵ | OTP موفق/ناموفق، موبایل نامعتبر، مدیر در مسیر مشتری، حساب غیرفعال |
-| CartCheckout | ۷ | سبد، موجودی، کوپن، پرداخت موفق/ناموفق/منقضی، idempotency، امتیاز/کوپن پس از لغو، صفحه پرداخت و مجوز دسترسی |
-| InstallerAndReview | ۷ | کلید نصب، نصب کامل + قفل + ۴۱۰، ورود مدیر، محدودیت نقش، تایید نظر، جداسازی گفتگو، تغییر وضعیت سفارش |
-| AdminActions | ۹ | تنظیمات، ظاهر، پشتیبانی/یادداشت داخلی، محتوای صفحه اصلی، مدیران/نقش‌ها، محصول، audit |
+### Playwright (Chromium)
+- دستور: `npx playwright test`
+- محیط: سرور PHP داخلی روی `127.0.0.1:8123` با SQLite موقت `/tmp/eli_playwright.sqlite`، `APP_ENV=local`، `OTP_TEST_CODE=123456`، `PAYMENT_TEST_MODE=true`، `SMS_DRIVER=log`، `MAIL_MAILER=log`؛ `workers=1`
+- نتیجه: **۸ تست موفق، ۰ خطا** (حدود ۲.۵ دقیقه)
+- پوشش:
+  - `01-storefront.spec.ts`: ۵ viewport (۳۶۰/۳۹۰/۷۶۸/۱۰۲۴/۱۴۴۰)، `dir=rtl` و `lang=fa`، عنوان، تصاویر واقعی، سوئیچ پوسته light/dark/signature از API واقعی، منوی موبایل/ناوبری دسکتاپ، سرریز افقی، لیست محصول، صفحه محصول و افزودن به سبد (toast)، سبد خرید؛ تست لینک‌های داخلی صفحه اصلی و favicon.
+  - `02-customer.spec.ts`: ورود OTP با کد آزمایشی، نمایش راهنمای حالت آزمایشی، ذخیره پروفایل، ارسال پیام پشتیبانی با آپلود تصویر واقعی، بررسی دسترسی پیوست خصوصی (مهمان ۳۰۲ به login، مشتری دیگر ۴۰۳، صاحب ۲۰۰)، ۴ مرحله تسویه‌حساب، پرداخت آزمایشی موفق، مشاهده سفارش در حساب.
+  - `03-admin.spec.ts`: ورود مدیر، داشبورد، ۲۰۰ بودن همه بخش‌های مدیریت، CRUD محصول (ساخت/ویرایش/حذف با تنوع)، CRUD دسته، تعدیل موجودی، تغییر وضعیت سفارش ایجادشده توسط تست مشتری، ساخت کوپن، خطای اعتبارسنجی تنظیمات، ذخیره فرم ظاهر.
+  - بررسی خطاهای کنسول، `pageerror`، request failed، پاسخ‌های HTTP خطا و نقض CSP در همه تست‌ها.
+- محدودیت: تست‌ها روی Chromium headless اجرا شدند؛ Safari/Firefox و دستگاه واقعی پوشش داده نشده‌اند. در CI با `npx playwright install --with-deps chromium` واکشن `Browser Tests (Playwright)` اجرا می‌شود.
 
-## تست دستی سرور محلی
+### سایر بررسی‌ها
+- `npm run build`: موفق.
+- `composer validate --no-check-publish`: معتبر؛ lock همگام شد.
+- `composer audit`: بدون advisory.
+- `npm audit`: ۰ آسیب‌پذیری.
+- `vendor/bin/pint --test`: PASS (۱۷۴ فایل).
+- Migration/rollback/re-migrate روی SQLite موقت: موفق.
 
-با `php -S 127.0.0.1:8011 -t public public/index.php` و پایگاه داده SQLite محلی (`migrate:fresh --seed`):
+### انجام‌نشده / مسدود
+- **MySQL 8 در GitHub Actions با موفقیت اجرا شد:** workflow `.github/workflows/mysql-tests.yml` شامل migration/seed، full `migrate:reset` + re-migrate + seed، import دستی `eli_schema.sql`، بررسی جدول‌ها/ستون‌ها/ایندکس‌های یکتا/FK، PHPUnit کامل روی MySQL 8 (شامل `ConcurrencyMysqlTest`) و job SQLite — هر دو job موفق. run: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745948
+- Playwright در GitHub Actions نیز موفق بود: https://github.com/Hesam-259/Eli_Gallery_Website/actions/runs/51579745912
+- تست صف/کرون و هاست واقعی، تست ارسال واقعی پیامک/ایمیل و درگاه پرداخت واقعی.
+- تست بار و Penetration Test حرفه‌ای.
 
-| مسیر | کد | نتیجه |
-|---|---|---|
-| `/` | 200 | HTML با `lang="fa" dir="rtl"` و ارجاع به build |
-| `/products` | 200 | — |
-| `/search?q=پیراهن` | 200 | — |
-| `/cart` | 200 | — |
-| `/login` | 200 | — |
-| `/blog` | 200 | — |
-| `/pages/about` | 200 | — |
-| `/track` | 200 | — |
-| `/sitemap.xml` | 200 | — |
-| `/admin/login` | 200 | — |
-| `/install` | 503 | کلید نصب در `.env` محلی تنظیم نشده (رفتار مورد انتظار) |
-| `/build/manifest.json` | 200 | — |
-| `/images/demo/hero.jpg` | 200 | — |
+## باگ‌های پیدا و رفع‌شده در این دور
 
-## تست‌هایی که انجام نشده است
+1. `Controller::layout()` خروجی ویو را escape می‌کرد و صفحه اصلی به‌صورت متن `&lt;div&gt;` نمایش داده می‌شد؛ اصلاح به `HtmlString` + تست رگرسیون.
+2. هدر موبایل در ۳۶۰px ۴۸px سرریز افقی داشت؛ نام متنی برند در موبایل پنهان شد.
+3. منوی موبایل RTL در عرض ۷۶۸px (که عرض drawer به ۴۳۰px محدود می‌شود) به‌علت اعمال اشتباه selector `.drawer` روی `.drawer-start` بخشی از صفحه را می‌پوشاند؛ اصلاح CSS selector/inset/transform.
+4. `/admin/logs` وقتی رویداد ورود وجود داشت به‌علت نبود رابطه `LoginEvent::user()` خطای ۵۰۰ می‌داد؛ رابطه اضافه و تست رگرسیون اضافه شد.
+5. `down()` مایگریشن `final_hardening` پیش از حذف ستون `reversal_of_id` ایندکس آن را حذف نمی‌کرد و rollback در SQLite خطا می‌داد؛ اصلاح و تست rollback/re-migrate.
+6. **هم‌زمانی امتیاز در MySQL:** خواندن موجودی با SELECT معمولی داخل تراکنش SQLite درست بود اما در MySQL با REPEATABLE READ هر دو درخواست هم‌زمان ۳۰۰ امتیاز را موفق می‌کردند؛ خواندن دفتر با `lockForUpdate()` اصلاح شد و `ConcurrencyMysqlTest` در CI موفق شد.
+7. **rollback روی MySQL/کامل:** حذف FK-safe جدول‌ها (`disableForeignKeyConstraints`)، حذف ایندکس‌های `is_test` و `reversal_of_id` پیش از drop column، و ایندکس اختصاصی `order_id` برای قفل مرجوعی تا MySQL در حذف ایندکس یکتای مرجوعی خطای 1553 ندهد.
 
-- مرورگر واقعی (Playwright/Chrome) برای تعامل‌ها، سه پوسته، منوی موبایل، درایور سبد، PWA و بررسی بصری
-- MySQL واقعی (migration و import فایل SQL)
-- هاست واقعی DirectAdmin/SpaceIran (داکیومنت‌روت، مجوزها، کرون، HTTPS)
-- ارسال واقعی SMS با Kavenegar/FarazSMS
-- فرم‌های همه بخش‌های پنل (ساخت محصول با آپلود تصویر، انبار، بازاریابی) از طریق UI
-- بار و امنیت
+## باگ‌های دورهای پیشین (خلاصه)
+- slug فارسی در `DemoSeeder`، منطق `LoyaltyService::realBalance`، `SearchBox::submit`، انتقال `AuditService`، `Login::verify`، لایوت ویوها، `$menuCategories`، `Staff::save`، ترتیب بررسی قفل نصب‌کننده، `Order::is_test()`، `ShippingMethod` برای استان خالی، `CartService::issues()`، `Campaign::$fillable`.
 
-## باگ‌هایی که حین تست پیدا و رفع شد
-
-1. slug فارسی محصولات در `DemoSeeder` خالی می‌شد و خطای «Undefined array key» می‌داد (اندیس حلقه اشتباه بود).
-2. `LoyaltyService::realBalance` تراکنش `redeem` را به‌جای کسر، اضافه می‌کرد (خطای مهم؛ اصلاح شد و تست شد).
-3. `SearchBox::submit` در متد void مقدار برمی‌گرداند (Fatal error).
-4. `AuditService` داخل فایل `NotificationService.php` تعریف شده بود و با autoload پیدا نمی‌شد؛ به فایل مستقل منتقل شد.
-5. `Login::verify` از `request()->session()->regenerate()` در Livewire استفاده می‌کرد که در تست/درخواست Livewire خطا می‌داد؛ به `session()->regenerate()` تغییر یافت.
-6. ویوهای صفحه اصلی، صفحه ثابت، مجله، رهگیری، پرداخت و نتیجه بدون لایوت رندر می‌شدند؛ با متد `Controller::layout()` در لایوت مشترک قرار گرفتند.
-7. صفحه اصلی به `$menuCategories` نیاز داشت که composer فقط روی لایوت اجرا می‌شد؛ composer扩展到 `store.home` هم اعمال شد.
-8. `Staff::save` وقتی چک‌باکس «فعال» علامت نمی‌خورد خطای «Undefined array key is_active» می‌داد.
-9. نصب‌کننده در درخواست POST بعد از نصب به‌جای ۴۱۰ ابتدا کلید را بررسی می‌کرد؛ ترتیب بررسی اصلاح شد.
-10. ویوها `Order::is_test()` را صدا می‌زدند در حالی که متد `isTest()` است.
+## باگ‌های باز / محدودیت‌ها
+- 2FA مدیر پیاده‌سازی نشده است.
+- درگاه پرداخت واقعی و SMS واقعی فعال نیستند (عمدی).
+- MySQL 8 در CI اجرا و تایید شد؛ هاست واقعی هنوز اجرا نشده است.

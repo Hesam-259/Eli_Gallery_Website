@@ -45,11 +45,11 @@
                             <div class="bubble {{ $message->sender_type === 'customer' ? 'bubble-customer' : 'bubble-admin' }}">
                                 <p class="whitespace-pre-line">{{ $message->body }}</p>
                                 @if ($message->attachment_path)
-                                    @php $url = $this->attachmentUrl($message->id); @endphp
-                                    @if ($url)
+                                    @php $url = route('account.support.attachment', $message->id); @endphp
+                                    @if (str_starts_with($message->attachment_mime ?? '', 'image/'))
                                         <img src="{{ $url }}" alt="پیوست {{ $message->attachment_name }}" class="mt-2 rounded-xl max-h-56">
                                     @else
-                                        <span class="block text-xs mt-1 opacity-80">پیوست: <bdi>{{ $message->attachment_name }}</bdi></span>
+                                        <a href="{{ $url }}" class="text-xs underline mt-1 inline-block">دانلود پیوست: {{ $message->attachment_name }}</a>
                                     @endif
                                 @endif
                                 <span class="block text-[10px] mt-1 opacity-70">{{ jalali($message->created_at, true) }}</span>

@@ -71,6 +71,7 @@
                     @if ($selected->returnRequests->isNotEmpty())
                         <div>
                             <h3 class="font-semibold mb-2">درخواست‌های مرجوعی</h3>
+                            @error('return') <p class="error-text mb-2">{{ $message }}</p> @enderror
                             @foreach ($selected->returnRequests as $ret)
                                 <div class="p-3 rounded-xl mb-2 text-sm" style="background: var(--surface-2)">
                                     <div class="flex flex-wrap items-center justify-between gap-2">

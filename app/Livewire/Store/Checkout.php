@@ -73,7 +73,7 @@ class Checkout extends Component
         }
     }
 
-    public function nextStep(CartService $cart): void
+    public function nextStep(CartService $cart, ShippingService $shipping): void
     {
         $this->resetErrorBag();
         if ($this->step === 1) {
@@ -117,6 +117,22 @@ class Checkout extends Component
             $method = ShippingMethod::find($this->shippingMethodId);
             if (! $method || ! $method->is_active) {
                 $this->addError('shippingMethodId', 'روش ارسال انتخاب‌شده در دسترس نیست.');
+
+                return;
+            }
+            $address = $this->newAddress ? null : Address::where('user_id', auth()->id())->find($this->selectedAddressId);
+            $province = $this->newAddress ? ($this->address['province'] ?? null) : $address?->province;
+            if (! $this->newAddress && ! $address) {
+                $this->addError('selectedAddressId', 'لطفا یک نشانی انتخاب کنید.');
+                $this->step = 2;
+
+                return;
+            }
+            $totals = $cart->totals($method, 0);
+            try {
+                $shipping->assertEligible($method, $province, (int) $totals['subtotal'], (int) $totals['quantity']);
+            } catch (ValidationException $e) {
+                $this->addError('shippingMethodId', collect($e->errors())->flatten()->first());
 
                 return;
             }
@@ -168,7 +184,15 @@ class Checkout extends Component
             $this->redirectRoute('payment.test', ['attempt' => $attempt->reference], navigate: false);
         } catch (ValidationException $e) {
             foreach ($e->errors() as $key => $messages) {
-                $this->addError($key, $messages[0] ?? 'خطا');
+                if ($key === 'shipping') {
+                    $this->step = 3;
+                    $this->addError('shippingMethodId', $messages[0] ?? 'خطا');
+                } elseif ($key === 'address') {
+                    $this->step = 2;
+                    $this->addError('selectedAddressId', $messages[0] ?? 'خطا');
+                } else {
+                    $this->addError($key, $messages[0] ?? 'خطا');
+                }
             }
             $this->dispatch('toast', message: collect($e->errors())->flatten()->first() ?? 'ثبت سفارش ناموفق بود.', type: 'error');
             if ($e->errors() && array_key_exists('cart', $e->errors())) {

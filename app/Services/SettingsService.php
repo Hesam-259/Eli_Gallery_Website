@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 class SettingsService
 {
@@ -43,11 +45,35 @@ class SettingsService
         'referral_reward_points' => 150,
         'referral_referee_points' => 50,
         'review_edit_days' => 7,
+        'return_window_days' => 7,
         'low_stock_threshold' => 3,
         'maintenance_message' => 'فروشگاه به‌زودی باز می‌گردد.',
         'seo_description' => 'الی گالری؛ فروشگاه آنلاین پوشاک و استایل زنانه و مردانه با انتخاب‌هایی خاص و باکیفیت.',
         'google_verification' => '',
         'pwa_enabled' => true,
+        'store_closed' => false,
+    ];
+
+    /**
+     * Settings page allowlist (store configuration fields).
+     */
+    public const STORE_KEYS = [
+        'store_name', 'support_phone', 'support_email', 'support_hours', 'store_address',
+        'currency_label', 'digit_style', 'low_stock_threshold', 'loyalty_points_per_toman',
+        'loyalty_point_value_toman', 'loyalty_min_redeem_points', 'loyalty_points_expiry_days',
+        'referral_reward_points', 'referral_referee_points', 'review_edit_days', 'return_window_days',
+        'maintenance_message', 'google_verification', 'loyalty_enabled', 'store_closed',
+    ];
+
+    /**
+     * Appearance page allowlist (branding, colors and theme fields).
+     */
+    public const APPEARANCE_KEYS = [
+        'logo_text', 'logo_english', 'store_tagline', 'theme_default',
+        'color_light_primary', 'color_light_accent', 'color_light_bg',
+        'color_dark_primary', 'color_dark_bg', 'color_signature_primary', 'color_signature_bg',
+        'announcement_text', 'announcement_active', 'instagram', 'telegram', 'whatsapp',
+        'pinterest', 'seo_description',
     ];
 
     public function all(): array
@@ -79,17 +105,35 @@ class SettingsService
         return $default ?? (self::DEFAULTS[$key] ?? null);
     }
 
+    public function isAllowedKey(string $key): bool
+    {
+        return array_key_exists($key, self::DEFAULTS);
+    }
+
     public function set(string $key, mixed $value): void
     {
+        if (! $this->isAllowedKey($key)) {
+            throw new InvalidArgumentException('Setting key is not allowlisted: '.$key);
+        }
         Setting::updateOrCreate(['key' => $key], ['value' => json_encode($value, JSON_UNESCAPED_UNICODE)]);
         $this->cache = null;
     }
 
+    /**
+     * Persist only allowlisted configuration keys. Unknown keys are ignored so
+     * arbitrary Livewire state can never create unrelated settings rows.
+     */
     public function setMany(array $values): void
     {
-        foreach ($values as $key => $value) {
-            Setting::updateOrCreate(['key' => $key], ['value' => json_encode($value, JSON_UNESCAPED_UNICODE)]);
+        $filtered = array_intersect_key($values, self::DEFAULTS);
+        if ($filtered === []) {
+            return;
         }
+        DB::transaction(function () use ($filtered) {
+            foreach ($filtered as $key => $value) {
+                Setting::updateOrCreate(['key' => $key], ['value' => json_encode($value, JSON_UNESCAPED_UNICODE)]);
+            }
+        });
         $this->cache = null;
     }
 

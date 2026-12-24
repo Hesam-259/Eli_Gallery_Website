@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Models\OrderEvent;
 use App\Models\PaymentAttempt;
+use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -38,8 +40,7 @@ class PaymentService
         private InventoryService $inventory,
         private LoyaltyService $loyalty,
         private NotificationService $notifications,
-    ) {
-    }
+    ) {}
 
     public function gateway(): PaymentGateway
     {
@@ -49,31 +50,36 @@ class PaymentService
 
     /**
      * Return (or create) a pending test payment attempt for an order.
+     * A row lock on the order makes repeated requests idempotent.
      */
     public function start(Order $order): PaymentAttempt
     {
-        $pending = $order->paymentAttempts()->where('status', 'pending')->latest('id')->first();
-        if ($pending) {
-            return $pending;
-        }
-        $count = $order->paymentAttempts()->count();
-        if ($order->total === 0) {
-            // Fully covered by gift card / points: mark as paid test order immediately.
+        return DB::transaction(function () use ($order) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $pending = $order->paymentAttempts()->where('status', 'pending')->latest('id')->first();
+            if ($pending) {
+                return $pending;
+            }
+            $success = $order->paymentAttempts()->where('status', 'success')->latest('id')->first();
+            if ($success) {
+                return $success;
+            }
+            $count = $order->paymentAttempts()->count();
             $attempt = PaymentAttempt::create([
-                'order_id' => $order->id, 'gateway' => 'fake', 'amount' => 0, 'status' => 'pending',
+                'order_id' => $order->id, 'gateway' => 'fake', 'amount' => (int) $order->total, 'status' => 'pending',
                 'reference' => 'TEST-'.strtoupper(bin2hex(random_bytes(8))),
                 'idempotency_key' => $order->order_number.'-'.($count + 1), 'is_test' => true,
             ]);
-            $this->simulate($attempt, 'success');
 
-            return $attempt->fresh();
-        }
+            if ((int) $order->total === 0 && $order->status === 'awaiting_payment') {
+                // Fully covered by gift card / points: mark as paid test order immediately.
+                $this->simulate($attempt, 'success');
 
-        return PaymentAttempt::create([
-            'order_id' => $order->id, 'gateway' => 'fake', 'amount' => $order->total, 'status' => 'pending',
-            'reference' => 'TEST-'.strtoupper(bin2hex(random_bytes(8))),
-            'idempotency_key' => $order->order_number.'-'.($count + 1), 'is_test' => true,
-        ]);
+                return $attempt->fresh();
+            }
+
+            return $attempt;
+        });
     }
 
     /**
@@ -95,7 +101,7 @@ class PaymentService
             if ($attempt->status !== 'pending') {
                 return ['status' => $attempt->status, 'duplicate' => true];
             }
-            if ($attempt->amount !== $order->total) {
+            if ((int) $attempt->amount !== (int) $order->total) {
                 $attempt->update(['status' => 'failed', 'failure_reason' => 'amount_mismatch']);
 
                 return ['status' => 'failed', 'duplicate' => false];
@@ -107,30 +113,41 @@ class PaymentService
             }
 
             if ($outcome === 'success') {
-                $attempt->update(['status' => 'success', 'paid_at' => now(), 'payload' => ['simulated' => true]]);
+                $isTest = (bool) $attempt->is_test;
+                $attempt->update(['status' => 'success', 'paid_at' => now(), 'payload' => ['simulated' => $isTest]]);
                 $order->update([
-                    'payment_status' => 'paid_test',
+                    'payment_status' => $isTest ? 'paid_test' : 'paid',
                     'paid_at' => now(),
-                    'is_test_transaction' => true,
+                    'is_test_transaction' => $isTest,
                     'status' => 'payment_confirmed',
                 ]);
-                \App\Models\OrderEvent::create([
+                OrderEvent::create([
                     'order_id' => $order->id, 'from_status' => 'awaiting_payment', 'to_status' => 'payment_confirmed',
-                    'note' => 'پرداخت آزمایشی با موفقیت ثبت شد (بدون پرداخت واقعی).', 'actor_type' => 'system', 'created_at' => now(),
+                    'note' => $isTest
+                        ? 'پرداخت آزمایشی با موفقیت ثبت شد (بدون پرداخت واقعی).'
+                        : 'پرداخت سفارش با موفقیت تایید شد.',
+                    'actor_type' => 'system', 'is_customer_visible' => true, 'created_at' => now(),
                 ]);
 
+                // Sandbox policy: test transactions never permanently consume real stock or sold counts.
                 $this->inventory->commitOrder($order);
-                foreach ($order->items()->get() as $item) {
-                    if ($item->product_id) {
-                        \App\Models\Product::whereKey($item->product_id)->increment('sold_count', $item->quantity);
+                if (! $isTest) {
+                    foreach ($order->items()->get() as $item) {
+                        if ($item->product_id) {
+                            Product::whereKey($item->product_id)->increment('sold_count', $item->quantity);
+                        }
                     }
                 }
-                $this->loyalty->earnForOrder($order, isTest: true);
-                $this->loyalty->completeReferral($order->user, $order);
+                $this->loyalty->earnForOrder($order, $isTest);
+                if (! $isTest) {
+                    $this->loyalty->completeReferral($order->user, $order);
+                }
                 $this->notifications->notify(
                     $order->user,
-                    'پرداخت آزمایشی سفارش '.$order->order_number,
-                    'پرداخت آزمایشی سفارش شما با موفقیت ثبت شد. این تراکنش آزمایشی است و پول واقعی جابه‌جا نشده است.',
+                    ($isTest ? 'پرداخت آزمایشی سفارش ' : 'پرداخت سفارش ').$order->order_number,
+                    $isTest
+                        ? 'پرداخت آزمایشی سفارش شما با موفقیت ثبت شد. این تراکنش آزمایشی است و پول واقعی جابه‌جا نشده است.'
+                        : 'پرداخت سفارش شما با موفقیت ثبت شد.',
                     route('account.orders.show', $order->id)
                 );
                 $this->notifications->notifyAdmins(

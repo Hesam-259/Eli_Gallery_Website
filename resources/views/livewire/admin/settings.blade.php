@@ -56,6 +56,7 @@
                     <div><label class="label" for="l6">هدیه عضو جدید (امتیاز)</label><input id="l6" type="number" class="input ltr-num" wire:model="form.referral_referee_points"></div>
                     <div><label class="label" for="l7">مهلت ویرایش نظر (روز)</label><input id="l7" type="number" class="input ltr-num" wire:model="form.review_edit_days"></div>
                     <div><label class="label" for="l8">آستانه هشدار موجودی</label><input id="l8" type="number" class="input ltr-num" wire:model="form.low_stock_threshold"></div>
+                    <div><label class="label" for="l9">مهلت مرجوعی پس از تحویل (روز — ۰ یعنی غیرفعال)</label><input id="l9" type="number" class="input ltr-num" wire:model="form.return_window_days">@error('form.return_window_days')<p class="error-text">{{ $message }}</p>@enderror</div>
                 </div>
                 @foreach (['loyalty_points_per_toman', 'loyalty_point_value_toman', 'referral_reward_points'] as $field) @error('form.'.$field)<p class="error-text">{{ $message }}</p>@enderror @endforeach
             </section>

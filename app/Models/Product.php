@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Persian;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -26,7 +27,7 @@ class Product extends Model
     protected static function booted(): void
     {
         static::saving(function (Product $product) {
-            $product->search_text = \App\Support\Persian::normalize(implode(' ', array_filter([
+            $product->search_text = Persian::normalize(implode(' ', array_filter([
                 $product->name, $product->short_description, $product->material, $product->color_names ?? null,
             ])));
         });
@@ -89,7 +90,7 @@ class Product extends Model
 
     public function scopeSearch(Builder $q, string $term): Builder
     {
-        $n = \App\Support\Persian::normalize($term);
+        $n = Persian::normalize($term);
         if ($n === '') {
             return $q;
         }

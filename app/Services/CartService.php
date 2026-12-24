@@ -9,6 +9,7 @@ use App\Models\GiftCard;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,8 +21,7 @@ class CartService
         private DiscountService $discounts,
         private ShippingService $shipping,
         private LoyaltyService $loyalty,
-    ) {
-    }
+    ) {}
 
     public function sessionKey(): string
     {
@@ -54,33 +54,135 @@ class CartService
 
     /**
      * Merge a guest cart into the customer's cart after OTP login.
+     * Unavailable or invalid lines are skipped and reported back to the caller.
+     *
+     * @return array<int, string> human readable warnings
      */
-    public function mergeGuestCart(int $userId): void
+    public function mergeGuestCart(int $userId): array
     {
         $guest = Cart::whereNull('user_id')->where('session_key', $this->sessionKey())->where('status', 'active')->first();
         if (! $guest) {
-            return;
+            return [];
         }
         $userCart = Cart::firstOrCreate(['user_id' => $userId, 'status' => 'active'], ['session_key' => $this->sessionKey()]);
+        $warnings = [];
 
-        DB::transaction(function () use ($guest, $userCart) {
-            foreach ($guest->items as $item) {
-                $existing = $userCart->items()->where('product_id', $item->product_id)->where('variant_id', $item->variant_id)->first();
+        DB::transaction(function () use ($guest, $userCart, &$warnings) {
+            foreach ($guest->items()->with('product', 'variant')->get() as $item) {
+                $product = $item->product;
+                $variant = $item->variant;
+                $quantity = max(1, min(10, (int) $item->quantity));
+                try {
+                    $this->assertLinePurchasable($product, $variant, $quantity);
+                } catch (ValidationException $e) {
+                    $warnings[] = ($product?->name ? '«'.$product->name.'»: ' : '').collect($e->errors())->flatten()->first();
+
+                    continue;
+                }
+
+                $existing = $userCart->items()->where('product_id', $product->id)->where('variant_id', $variant?->id)->first();
                 if ($existing) {
-                    $max = $this->maxQuantityFor($item->product, $item->variant);
-                    $existing->update(['quantity' => min($max, $existing->quantity + $item->quantity)]);
+                    $max = $this->maxQuantityFor($product, $variant);
+                    if ($max <= 0) {
+                        $warnings[] = '«'.$product->name.'» موجود نیست و از سبد خرید حذف شد.';
+
+                        continue;
+                    }
+                    $existing->update(['quantity' => min($max, (int) $existing->quantity + $quantity)]);
                 } else {
-                    $userCart->items()->create($item->only(['product_id', 'variant_id', 'quantity']));
+                    $userCart->items()->create([
+                        'product_id' => $product->id,
+                        'variant_id' => $variant?->id,
+                        'quantity' => $quantity,
+                    ]);
                 }
             }
-            $userCart->update(['coupon_code' => $userCart->coupon_code ?: $guest->coupon_code, 'gift_card_code' => $userCart->gift_card_code ?: $guest->gift_card_code]);
+
+            // Transfer coupon and gift card only when they are still valid for this customer.
+            if (! $userCart->coupon_code && $guest->coupon_code) {
+                $items = $userCart->items()->with('product.category', 'variant')->get();
+                $user = $userCart->user;
+                if ($items->isNotEmpty() && $user) {
+                    $res = $this->discounts->validateCode($guest->coupon_code, $user, $items);
+                    if ($res['ok']) {
+                        $userCart->coupon_code = $guest->coupon_code;
+                    } else {
+                        $warnings[] = 'کد تخفیف سبد مهمان اعمال نشد: '.$res['message'];
+                    }
+                }
+                $userCart->save();
+            }
+            if (! $userCart->gift_card_code && $guest->gift_card_code) {
+                $gift = GiftCard::where('code', $guest->gift_card_code)->first();
+                if ($gift && $gift->isValid() && (! $gift->issued_to_user_id || (int) $gift->issued_to_user_id === (int) $userId)) {
+                    $userCart->gift_card_code = $guest->gift_card_code;
+                    $userCart->save();
+                } else {
+                    $warnings[] = 'کارت هدیه سبد مهمان معتبر نبود و اعمال نشد.';
+                }
+            }
+
             $guest->items()->delete();
             $guest->update(['status' => 'converted']);
         });
+
+        return $warnings;
+    }
+
+    /**
+     * Validate that a product/variant pair is purchasable at the requested quantity.
+     * Products that have variants are never silently treated as variant-less when no
+     * active variant exists.
+     */
+    private function assertLinePurchasable(?Product $product, ?ProductVariant $variant, int $quantity): void
+    {
+        if (! $product || ! $product->is_active) {
+            throw ValidationException::withMessages(['cart' => 'این محصول در دسترس نیست.']);
+        }
+        $hasAnyVariant = $product->variants()->exists();
+        if ($hasAnyVariant) {
+            if (! $variant || (int) $variant->product_id !== (int) $product->id) {
+                $hasActive = $product->variants()->where('is_active', true)->exists();
+                throw ValidationException::withMessages(['cart' => $hasActive
+                    ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
+                    : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
+            }
+            if (! $variant->is_active) {
+                throw ValidationException::withMessages(['cart' => 'این تنوع محصول دیگر فعال نیست. لطفا گزینه دیگری انتخاب کنید.']);
+            }
+        } else {
+            if ($variant) {
+                throw ValidationException::withMessages(['cart' => 'تنوع انتخاب‌شده برای این محصول معتبر نیست.']);
+            }
+        }
+        if ($quantity < 1) {
+            throw ValidationException::withMessages(['cart' => 'تعداد انتخاب‌شده نامعتبر است.']);
+        }
+        $unitPrice = (int) $product->price + (int) ($variant?->price_adjustment ?? 0);
+        if ($unitPrice <= 0) {
+            throw ValidationException::withMessages(['cart' => 'قیمت این محصول نامعتبر است و قابل خرید نیست.']);
+        }
+        if ($variant && $quantity > $variant->availableQuantity()) {
+            throw ValidationException::withMessages(['cart' => 'موجودی کافی نیست. در حال حاضر '.$variant->availableQuantity().' عدد موجود است.']);
+        }
+        if (! $variant && $quantity > 10) {
+            throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
+        }
     }
 
     private function maxQuantityFor(?Product $product, ?ProductVariant $variant): int
     {
+        if (! $product || ! $product->is_active) {
+            return 0;
+        }
+        $hasAnyVariant = $product->variants()->exists();
+        if ($hasAnyVariant && (! $variant || ! $variant->is_active || (int) $variant->product_id !== (int) $product->id)) {
+            return 0;
+        }
+        $unitPrice = (int) $product->price + (int) ($variant?->price_adjustment ?? 0);
+        if ($unitPrice <= 0) {
+            return 0;
+        }
         $limit = 10;
         if ($variant) {
             $limit = min($limit, $variant->availableQuantity());
@@ -100,13 +202,20 @@ class CartService
             throw ValidationException::withMessages(['cart' => 'این محصول در دسترس نیست.']);
         }
 
-        $variants = $product->variants()->where('is_active', true)->get();
+        $hasAnyVariant = $product->variants()->exists();
         $variant = null;
-        if ($variants->isNotEmpty()) {
-            $variant = $variants->firstWhere('id', $variantId);
-            if (! $variant) {
-                throw ValidationException::withMessages(['cart' => 'لطفا رنگ و سایز محصول را انتخاب کنید.']);
+        if ($hasAnyVariant) {
+            if ($variantId) {
+                $variant = $product->variants()->where('is_active', true)->find($variantId);
             }
+            if (! $variant) {
+                $hasActive = $product->variants()->where('is_active', true)->exists();
+                throw ValidationException::withMessages(['cart' => $hasActive
+                    ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
+                    : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
+            }
+        } elseif ($variantId) {
+            throw ValidationException::withMessages(['cart' => 'تنوع انتخاب‌شده برای این محصول معتبر نیست.']);
         }
 
         $cart = $this->cart();
@@ -115,9 +224,7 @@ class CartService
         if ($newQty > 10) {
             throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
         }
-        if ($variant && $newQty > $variant->availableQuantity()) {
-            throw ValidationException::withMessages(['cart' => 'موجودی کافی نیست. در حال حاضر '.$variant->availableQuantity().' عدد موجود است.']);
-        }
+        $this->assertLinePurchasable($product, $variant, $newQty);
 
         if ($existing) {
             $existing->update(['quantity' => $newQty]);
@@ -131,6 +238,9 @@ class CartService
     public function updateQuantity(int $itemId, int $quantity): void
     {
         $cart = $this->cart();
+        if (! $cart) {
+            throw ValidationException::withMessages(['cart' => 'سبد خرید یافت نشد.']);
+        }
         $item = $cart->items()->with('product', 'variant')->findOrFail($itemId);
         if ($quantity <= 0) {
             $item->delete();
@@ -140,16 +250,14 @@ class CartService
         if ($quantity > 10) {
             throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
         }
-        if ($item->variant && $quantity > $item->variant->availableQuantity()) {
-            throw ValidationException::withMessages(['cart' => 'موجودی کافی نیست. در حال حاضر '.$item->variant->availableQuantity().' عدد موجود است.']);
-        }
-        $item->update(['quantity' => $quantity]);
+        $this->assertLinePurchasable($item->product, $item->variant, (int) $quantity);
+        $item->update(['quantity' => (int) $quantity]);
     }
 
     public function removeItem(int $itemId): void
     {
         $cart = $this->cart();
-        $cart->items()->whereKey($itemId)->delete();
+        $cart?->items()->whereKey($itemId)->delete();
     }
 
     public function clear(?Cart $cart = null): void
@@ -177,7 +285,7 @@ class CartService
     public function applyCoupon(string $code): array
     {
         $cart = $this->cart();
-        $items = $cart->items()->with('product.category')->get();
+        $items = $cart->items()->with('product.category', 'product.variants', 'variant')->get();
         if ($items->isEmpty()) {
             return ['ok' => false, 'message' => 'سبد خرید شما خالی است.'];
         }
@@ -206,8 +314,11 @@ class CartService
         if (! $gift || ! $gift->isValid()) {
             return ['ok' => false, 'message' => 'کارت هدیه معتبر نیست یا موجودی آن تمام شده است.'];
         }
-        if ($gift->issued_to_user_id && auth()->check() && $gift->issued_to_user_id !== auth()->id()) {
+        if ($gift->issued_to_user_id && auth()->check() && (int) $gift->issued_to_user_id !== (int) auth()->id()) {
             return ['ok' => false, 'message' => 'این کارت هدیه به حساب شما تعلق ندارد.'];
+        }
+        if ($gift->issued_to_user_id && ! auth()->check()) {
+            return ['ok' => false, 'message' => 'برای استفاده از این کارت هدیه وارد حساب کاربری شوید.'];
         }
         $this->cart()->update(['gift_card_code' => $gift->code]);
 
@@ -220,6 +331,28 @@ class CartService
     }
 
     /**
+     * Human readable issues for cart lines that became unavailable after being added.
+     *
+     * @param  Collection<int, CartItem>  $items
+     * @return array<int, string>
+     */
+    public function issues($items): array
+    {
+        $issues = [];
+        foreach ($items as $item) {
+            $product = $item->product;
+            $variant = $item->variant;
+            try {
+                $this->assertLinePurchasable($product, $variant, (int) $item->quantity);
+            } catch (ValidationException $e) {
+                $issues[] = ($product?->name ? '«'.$product->name.'»: ' : '').collect($e->errors())->flatten()->first();
+            }
+        }
+
+        return $issues;
+    }
+
+    /**
      * Recalculate the cart totals on the server. Never trust client prices.
      */
     public function totals(?ShippingMethod $method = null, int $redeemPoints = 0): array
@@ -228,11 +361,12 @@ class CartService
         if (! $cart) {
             return $this->emptyTotals();
         }
-        $items = $cart->items()->with('product.category', 'variant')->get();
+        $items = $cart->items()->with('product.category', 'product.variants', 'variant')->get();
         if ($items->isEmpty()) {
             return $this->emptyTotals();
         }
 
+        $issues = $this->issues($items);
         $subtotal = (int) $items->sum(fn (CartItem $item) => $item->unitPrice() * $item->quantity);
         $quantity = (int) $items->sum('quantity');
         $user = auth()->user();
@@ -256,7 +390,13 @@ class CartService
             }
         }
 
-        $shipping = $method ? $this->shipping->cost($method, $subtotal, $quantity) : 0;
+        $shipping = 0;
+        if ($method && $method->is_active && $method->availableForProvince($user?->addresses()->value('province'))) {
+            // Shipping cost is only used for previews; OrderService recalculates under lock.
+            $shipping = $this->shipping->cost($method, $subtotal, $quantity);
+        } elseif ($method) {
+            $shipping = $this->shipping->cost($method, $subtotal, $quantity);
+        }
         $beforeLoyalty = max(0, $subtotal - $discount + $shipping);
 
         $loyaltyPoints = 0;
@@ -275,7 +415,7 @@ class CartService
         $giftError = null;
         if ($cart->gift_card_code) {
             $gift = GiftCard::where('code', $cart->gift_card_code)->first();
-            if ($gift && $gift->isValid() && (! $gift->issued_to_user_id || ! $user || $gift->issued_to_user_id === $user->id)) {
+            if ($gift && $gift->isValid() && (! $gift->issued_to_user_id || ! $user || (int) $gift->issued_to_user_id === (int) $user->id)) {
                 $giftCard = $gift;
                 $giftAmount = min($gift->balance, $afterLoyalty);
             } else {
@@ -289,6 +429,7 @@ class CartService
             'has_items' => true,
             'cart' => $cart,
             'items' => $items,
+            'issues' => $issues,
             'quantity' => $quantity,
             'subtotal' => $subtotal,
             'coupon' => $coupon,
@@ -310,7 +451,7 @@ class CartService
     private function emptyTotals(): array
     {
         return [
-            'has_items' => false, 'cart' => null, 'items' => collect(), 'quantity' => 0, 'subtotal' => 0,
+            'has_items' => false, 'cart' => null, 'items' => collect(), 'issues' => [], 'quantity' => 0, 'subtotal' => 0,
             'coupon' => null, 'coupon_code' => null, 'coupon_error' => null, 'discount' => 0, 'shipping' => 0,
             'loyalty_points' => 0, 'loyalty_discount' => 0, 'gift_card' => null, 'gift_card_amount' => 0,
             'gift_card_error' => null, 'before_loyalty' => 0, 'after_loyalty' => 0, 'total' => 0,
