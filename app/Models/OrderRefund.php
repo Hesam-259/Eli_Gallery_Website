@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class OrderRefund extends Model
 {
-    public const TYPES = ['test', 'real_payment', 'gift_card', 'store_credit', 'loyalty'];
+    public const TYPES = ['test', 'real_payment', 'gift_card', 'store_credit'];
 
     protected $fillable = ['order_id', 'type', 'amount', 'status', 'reason', 'actor_id'];
 

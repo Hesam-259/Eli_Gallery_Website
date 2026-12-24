@@ -1,5 +1,15 @@
 # تغییرات
 
+## نسخه ۱.۰.۳ (دسامبر ۲۰۲۶)
+
+- **حذف کامل Loyalty/Referral:** حذف مدل‌ها/سرویس/Route/View/تنظیمات/گزارش‌ها/تست‌های وابسته، Migration جدید `2026_12_27_000500_remove_loyalty` برای حذف جدول‌ها و ستون‌ها و Index/FK، دستور Preflight فقط‌خواندنی، حفظ کامل سفارش‌ها/پرداخت‌ها/نظرات محصول/کوپن/کارت هدیه/انبار و مبالغ تاریخی. (موارد Loyalty در بخش تاریخچه ۱.۰.۰ صرفاً تاریخی است و در v1.0.3 وجود ندارد.)
+- **صف کمپین واقعی روی هاست اشتراکی:** Database Queue، دستور `eli:queue-work` با قفل `flock`، `eli:campaign-recover` برای Leaseهای منقضی به `uncertain` و Jobهای نیمه‌کاره، Batch ۱۰ گیرنده، `timeout=120`/`retry_after=180`/`backoff=60`، عدم ارسال مجدد `uncertain`.
+- **OTP:** تراکنش + `lockForUpdate` برای verify، قفل توزیع‌شده `GET_LOCK` (MySQL) یا Cache Lock برای request بدون رکورد موجود، رعایت Cooldown و max_attempts، خطای کنترل‌شده درایور SMS و عدم ثبت بدنه OTP.
+- **SMS:** تغییر قرارداد به `SmsResult` سه‌حالته `accepted/rejected/uncertain`، طبقه‌بندی HTTP/JSON/Timeout/Connection، عدم Retry کورکورانه، تست با `Http::fake`.
+- **مرجوعی:** دستور فقط‌خواندنی `eli:returns-audit` برای داده‌های قدیمی ناسازگار، تست‌های هم‌زمانی/تکمیل تکراری/پرداخت نامعتبر و عدم تبدیل خطاهای دیگر به «تکراری».
+- **سایر:** اصلاح نسخه (`config/app.php` و Installer lock به 1.0.3)، به‌روزرسانی اسکیمای SQL (۵۹ جدول کاربردی + migrations = ۶۰)، Workflow جدید Upgrade از v1.0.2، Job کیفیت CI (composer validate/audit، npm audit، Pint، CDN scan) و مستندات واقعی Cron/Queue.
+
+
 ## نسخه ۱.۰.۰ (آذر ۱۴۰۵ / دسامبر ۲۰۲۶)
 
 ### افزوده‌شده

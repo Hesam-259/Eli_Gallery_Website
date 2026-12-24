@@ -1,6 +1,6 @@
 <div class="space-y-6">
     <div class="flex flex-wrap gap-2">
-        @foreach (['coupons' => 'کدهای تخفیف', 'giftcards' => 'کارت هدیه', 'campaigns' => 'کمپین‌ها', 'newsletter' => 'خبرنامه', 'tiers' => 'سطوح وفاداری'] as $key => $label)
+        @foreach (['coupons' => 'کدهای تخفیف', 'giftcards' => 'کارت هدیه', 'campaigns' => 'کمپین‌ها', 'newsletter' => 'خبرنامه'] as $key => $label)
             <button type="button" class="chip {{ $tab === $key ? 'chip-active' : '' }}" wire:click="setTab('{{ $key }}')">{{ $label }}</button>
         @endforeach
     </div>
@@ -51,7 +51,7 @@
                 <div><label class="label" for="cm-name">نام کمپین *</label><input id="cm-name" type="text" class="input" wire:model="form.name" required></div>
                 <div><label class="label" for="cm-channel">کانال</label><select id="cm-channel" class="select" wire:model="form.channel"><option value="in_app">اعلان درون‌برنامه‌ای</option><option value="sms">پیامک</option><option value="email">ایمیل</option></select></div>
                 <div><label class="label" for="cm-seg">مخاطبان</label><select id="cm-seg" class="select" wire:model="form.segment">
-                    @foreach (['all' => 'همه مشتریان', 'vip' => 'مشتریان VIP و طلایی', 'inactive' => 'مشتریان غیرفعال (۶۰ روز)', 'abandoned_cart' => 'سبد خرید رها شده', 'newsletter' => 'اعضای خبرنامه (ایمیل)'] as $k => $v)
+                    @foreach (['all' => 'همه مشتریان', 'vip' => 'مشتریان خریدار (پرداخت واقعی)', 'inactive' => 'مشتریان غیرفعال (۶۰ روز)', 'abandoned_cart' => 'سبد خرید رها شده', 'newsletter' => 'اعضای خبرنامه (ایمیل)'] as $k => $v)
                         <option value="{{ $k }}">{{ $v }} — {{ \App\Support\Persian::digits($segmentCounts[$k] ?? 0) }} نفر</option>
                     @endforeach
                 </select></div>
@@ -62,26 +62,11 @@
         </form>
     @endif
 
-    @if ($showForm && $tab === 'tiers')
-        <form wire:submit="save" class="panel space-y-4" style="background: var(--surface-2)">
-            <h2 class="font-semibold">{{ $editingId ? 'ویرایش سطح' : 'سطح جدید' }}</h2>
-            <div class="grid gap-4 md:grid-cols-3">
-                <div><label class="label" for="t-name">نام *</label><input id="t-name" type="text" class="input" wire:model="form.name" required></div>
-                <div><label class="label" for="t-slug">شناسه انگلیسی *</label><input id="t-slug" type="text" dir="ltr" class="input ltr-num" wire:model="form.slug" required>@error('form.slug')<p class="error-text">{{ $message }}</p>@enderror</div>
-                <div><label class="label" for="t-min">حداقل امتیاز خرید</label><input id="t-min" type="number" class="input ltr-num" wire:model="form.min_points"></div>
-                <div><label class="label" for="t-mult">ضریب کسب امتیاز (مثلا 1.25)</label><input id="t-mult" type="number" step="0.05" min="1" max="5" class="input ltr-num" wire:model="form.earning_multiplier"></div>
-                <div><label class="label" for="t-disc">درصد تخفیف ویژه</label><input id="t-disc" type="number" min="0" max="90" class="input ltr-num" wire:model="form.discount_percent"></div>
-                <div><label class="label" for="t-sort">ترتیب</label><input id="t-sort" type="number" class="input ltr-num" wire:model="form.sort_order"></div>
-                <div class="md:col-span-2"><label class="label" for="t-perks">مزایا</label><input id="t-perks" type="text" class="input" wire:model="form.perks"></div>
-            </div>
-            <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" wire:model="form.is_active"> فعال</label>
-            <div class="flex gap-2"><button type="submit" class="btn btn-primary">ذخیره</button><button type="button" class="btn btn-ghost" wire:click="$set('showForm', false)">انصراف</button></div>
-        </form>
-    @endif
+
 
     <section class="panel">
         <div class="flex items-center justify-between mb-4">
-            <h2 class="font-semibold">{{ ['coupons' => 'کدهای تخفیف', 'giftcards' => 'کارت‌های هدیه', 'campaigns' => 'کمپین‌ها', 'newsletter' => 'اعضای خبرنامه', 'tiers' => 'سطوح باشگاه مشتریان'][$tab] }}</h2>
+            <h2 class="font-semibold">{{ ['coupons' => 'کدهای تخفیف', 'giftcards' => 'کارت‌های هدیه', 'campaigns' => 'کمپین‌ها', 'newsletter' => 'اعضای خبرنامه', 'campaigns' => 'کمپین‌ها'][$tab] }}</h2>
             @if ($tab !== 'newsletter')
                 <button type="button" class="btn btn-primary btn-sm" wire:click="create">{{ $tab === 'giftcards' ? 'صدور کارت هدیه' : 'افزودن جدید' }}</button>
             @endif
@@ -142,7 +127,7 @@
                     @forelse ($campaigns as $c)
                         <tr wire:key="cm-{{ $c->id }}">
                             <td class="font-medium">{{ $c->name }}<div class="text-xs muted">{{ \Illuminate\Support\Str::limit($c->body, 60) }}</div></td>
-                            <td class="text-xs">{{ ['in_app' => 'اعلان داخلی', 'sms' => 'پیامک', 'email' => 'ایمیل'][$c->channel] }} / {{ ['all' => 'همه', 'vip' => 'VIP', 'inactive' => 'غیرفعال', 'abandoned_cart' => 'سبد رها شده', 'newsletter' => 'خبرنامه'][$c->segment] }}</td>
+                            <td class="text-xs">{{ ['in_app' => 'اعلان داخلی', 'sms' => 'پیامک', 'email' => 'ایمیل'][$c->channel] }} / {{ ['all' => 'همه', 'vip' => 'خریدار', 'inactive' => 'غیرفعال', 'abandoned_cart' => 'سبد رها شده', 'newsletter' => 'خبرنامه'][$c->segment] }}</td>
                             <td><span class="badge {{ $c->status === 'sent' ? 'badge-success' : (in_array($c->status, ['failed']) ? 'badge-danger' : (in_array($c->status, ['partial', 'logged']) ? 'badge-warning' : 'badge-soft')) }}">{{ ['draft' => 'پیش‌نویس', 'queued' => 'در صف', 'processing' => 'در حال ارسال', 'sent' => 'ارسال‌شده/پذیرفته‌شده', 'partial' => 'ناقص (برخی ارسال/برخی خطا)', 'logged' => 'فقط ثبت در لاگ (تحویل نشده)', 'failed' => 'ناموفق'][$c->status] ?? $c->status }}</span></td>
                             <td class="ltr-num text-xs">{{ \App\Support\Persian::digits($c->sent_count) }} / {{ \App\Support\Persian::digits($c->recipients_count) }}@if($c->logged_count) <span class="muted">(لاگ: {{ \App\Support\Persian::digits($c->logged_count) }})</span>@endif @if($c->failed_count) <span class="text-danger">(ناموفق: {{ \App\Support\Persian::digits($c->failed_count) }})</span>@endif @if($c->uncertain_count) <span class="text-danger">(نامشخص: {{ \App\Support\Persian::digits($c->uncertain_count) }})</span>@endif</td>
                             <td><div class="flex gap-1 justify-end">@if(!in_array($c->status, ['sent', 'queued', 'processing']))<button type="button" class="btn btn-sm btn-primary" wire:click="sendCampaign({{ $c->id }})" wire:confirm="کمپین برای {{ \App\Support\Persian::digits($segmentCounts[$c->segment] ?? 0) }} گیرنده ارسال شود؟">ارسال</button>@endif<button type="button" class="btn btn-sm btn-soft" wire:click="edit({{ $c->id }})">ویرایش</button></div></td>
@@ -165,23 +150,6 @@
                 </tbody>
             </table></div>
 
-        @else
-            <div class="table-wrap"><table class="table">
-                <thead><tr><th>سطح</th><th>حداقل امتیاز</th><th>ضریب</th><th>تخفیف</th><th>مزایا</th><th>وضعیت</th><th></th></tr></thead>
-                <tbody>
-                    @foreach ($tiers as $t)
-                        <tr wire:key="tier-{{ $t->id }}">
-                            <td class="font-medium">{{ $t->name }} <span class="text-xs muted ltr-num">/{{ $t->slug }}</span></td>
-                            <td class="ltr-num">{{ \App\Support\Persian::digits($t->min_points) }}</td>
-                            <td class="ltr-num">{{ $t->earning_multiplier }}</td>
-                            <td class="ltr-num">{{ \App\Support\Persian::digits($t->discount_percent) }}٪</td>
-                            <td class="text-xs muted">{{ $t->perks }}</td>
-                            <td>@if($t->is_active)<span class="badge badge-success">فعال</span>@else<span class="badge">غیرفعال</span>@endif</td>
-                            <td><div class="flex gap-1 justify-end"><button type="button" class="btn btn-sm btn-soft" wire:click="edit({{ $t->id }})">ویرایش</button><button type="button" class="btn btn-sm btn-ghost" wire:click="toggle('tier', {{ $t->id }})">{{ $t->is_active ? 'غیرفعال' : 'فعال' }}</button><button type="button" class="btn btn-sm btn-ghost text-danger" wire:click="delete('tier', {{ $t->id }})" wire:confirm="حذف شود؟">حذف</button></div></td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table></div>
         @endif
     </section>
 </div>

@@ -12,6 +12,20 @@
 
 # تغییرات
 
+## [1.0.3] — 2026-12-24
+### Removed
+- Complete Loyalty/Points/Referral subsystem: classes, Livewire actions, routes, views, settings, seeders, tests and docs active references.
+- Forward-only migration `2026_12_27_000500_remove_loyalty` drops `loyalty_allocations`, `loyalty_lots`, `loyalty_transactions`, `loyalty_accounts`, `referrals`, `loyalty_tiers`, order loyalty columns, profile referral columns and loyalty/referral settings. Historical order total/items/payments are untouched. `down()` recreates schema only (data recovery requires backup).
+- Read-only preflight: `php artisan eli:loyalty-removal-preflight {--json}`.
+
+### Hardened
+- Shared-host campaign queue: real database queue job, `eli:queue-work` with `flock`, scheduled `eli:campaign-recover`, chunk=10, timeout=120, backoff=60, retry_after=180, queued-job deduplication, stale lease → `uncertain` (never auto-resent), immutable final campaign states.
+- OTP: transaction + row lock verify, per-mobile+purpose lock for request (MySQL `GET_LOCK`, cache lock fallback), rate limits/cooldown/max attempts, controlled production disabled log/array SMS error, no OTP body logging.
+- SMS providers return three-state `SmsResult` (`accepted`, `rejected`, `uncertain`) based on HTTP status, JSON payload, timeout and connection errors; no blind retries on uncertain.
+- Returns: read-only `eli:returns-audit`; tests for legacy mismatch, concurrency, idempotent completion and refund.
+- Version/config corrected to v1.0.3, SQL schema regenerated (59 application tables + migrations = 60), CI upgrade test from v1.0.2 with legacy loyalty/referral/inconsistent data, CI quality job (composer validate/audit, npm audit, Pint, CDN scan), MySQL concurrency tests for OTP/return/queue.
+
+
 ## [1.0.1] — 2026-12-24
 
 ### Security

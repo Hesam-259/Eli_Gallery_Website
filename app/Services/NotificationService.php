@@ -22,15 +22,19 @@ class NotificationService
         ]);
 
         if (in_array('sms', $channels, true) && $user->mobile) {
-            $sent = false;
             try {
-                $sent = $this->sms->driver()->send($user->mobile, $title.' - '.strip_tags($body));
+                $result = $this->sms->driver()->send($user->mobile, $title.' - '.strip_tags($body));
+                $status = match (true) {
+                    $result->isAccepted() => 'sent',
+                    $result->isUncertain() => 'uncertain',
+                    default => 'failed',
+                };
             } catch (\Throwable) {
-                $sent = false;
+                $status = 'uncertain';
             }
             UserNotification::create([
                 'user_id' => $user->id, 'title' => $title, 'body' => 'پیامک', 'link' => $link,
-                'channel' => 'sms', 'status' => $sent ? 'sent' : 'failed',
+                'channel' => 'sms', 'status' => $status,
             ]);
         }
 

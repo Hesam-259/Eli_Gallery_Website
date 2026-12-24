@@ -38,7 +38,11 @@ class ProcessCampaignRecipients implements ShouldQueue
 
     public int $tries = 3;
 
-    public const CHUNK = 50;
+    public int $timeout = 120;
+
+    public int $backoff = 60;
+
+    public const CHUNK = 10;
 
     public const LEASE_MINUTES = 15;
 
@@ -116,15 +120,13 @@ class ProcessCampaignRecipients implements ShouldQueue
             $remaining = CampaignRecipient::where('campaign_id', $campaign->id)->where('status', 'pending')->exists();
             if ($remaining && ! $isSync) {
                 // Let the database queue worker continue with the next chunk.
-                // A cache lock prevents duplicate next-chunk jobs from piling up.
-                $dispatched = Cache::lock('campaign-next-chunk:'.$campaign->id, 120)->get(function () use ($campaign) {
-                    self::dispatch($campaign->id);
-
-                    return true;
-                });
-                if (! $dispatched) {
-                    // Another worker already scheduled the next chunk.
-                    return;
+                // Avoid piling duplicate jobs while one is already waiting.
+                if (! self::hasQueuedJob($campaign->id)) {
+                    Cache::lock('campaign-next-chunk:'.$campaign->id, 10)->get(function () use ($campaign) {
+                        if (! self::hasQueuedJob($campaign->id)) {
+                            self::dispatch($campaign->id);
+                        }
+                    });
                 }
 
                 return;
@@ -150,6 +152,25 @@ class ProcessCampaignRecipients implements ShouldQueue
         ]);
 
         return $affected === 1;
+    }
+
+    /**
+     * True when a database queue job for this campaign is already waiting.
+     */
+    public static function hasQueuedJob(int $campaignId): bool
+    {
+        if (config('queue.default') !== 'database') {
+            return false;
+        }
+        $table = config('queue.connections.database.table', 'jobs');
+        if (! DB::getSchemaBuilder()->hasTable($table)) {
+            return false;
+        }
+
+        return DB::table($table)
+            ->whereNull('reserved_at')
+            ->where('payload', 'like', '%campaignId%i:'.$campaignId.';%')
+            ->exists();
     }
 
     protected function isTransient(\Throwable $e): bool
@@ -189,10 +210,16 @@ class ProcessCampaignRecipients implements ShouldQueue
                 $status = 'logged';
                 $error = 'درایور پیامک آزمایشی است و پیامک واقعی ارسال نشد.';
             } else {
-                $ok = $sms->driver()->send($recipient->mobile, ($campaign->subject ? $campaign->subject.' - ' : '').$campaign->body);
-                $status = $ok ? 'sent' : 'failed';
-                if (! $ok) {
-                    $error = 'ارسال پیامک ناموفق بود.';
+                $result = $sms->driver()->send($recipient->mobile, ($campaign->subject ? $campaign->subject.' - ' : '').$campaign->body);
+                if ($result->isAccepted()) {
+                    $status = 'sent';
+                } elseif ($result->isUncertain()) {
+                    // The provider may have delivered the message. Never resend automatically.
+                    $status = 'uncertain';
+                    $error = 'نتیجه ارسال نامشخص است: '.mb_substr((string) $result->reason, 0, 200);
+                } else {
+                    $status = 'failed';
+                    $error = 'ارسال پیامک رد شد: '.mb_substr((string) $result->reason, 0, 200);
                 }
             }
         } elseif ($campaign->channel === 'email') {

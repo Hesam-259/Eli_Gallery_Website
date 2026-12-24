@@ -39,7 +39,6 @@
                             <div class="mt-2 space-y-1">
                                 <div class="flex justify-between"><span class="muted">اقلام</span><span>{{ toman($selected->subtotal) }}</span></div>
                                 <div class="flex justify-between"><span class="muted">تخفیف ({{ $selected->coupon_code ?: '—' }})</span><span>{{ toman($selected->discount_total) }}</span></div>
-                                <div class="flex justify-between"><span class="muted">امتیاز ({{ \App\Support\Persian::digits($selected->loyalty_points_redeemed) }})</span><span>{{ toman($selected->loyalty_discount) }}</span></div>
                                 <div class="flex justify-between"><span class="muted">کارت هدیه</span><span>{{ toman($selected->gift_card_amount) }}</span></div>
                                 <div class="flex justify-between"><span class="muted">ارسال</span><span>{{ toman($selected->shipping_cost) }}</span></div>
                                 <div class="flex justify-between font-bold"><span>کل</span><span>{{ toman($selected->total) }}</span></div>

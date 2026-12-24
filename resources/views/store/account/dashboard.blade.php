@@ -9,10 +9,9 @@
         </div>
         @include('store.account._nav')
 
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-8">
+        <div class="grid gap-4 sm:grid-cols-3 mb-8">
             <div class="stat-card"><span class="muted text-xs">سفارش‌های من</span><div class="stat-value">{{ \App\Support\Persian::digits($stats['orders']) }}</div></div>
             <div class="stat-card"><span class="muted text-xs">سفارش‌های در جریان</span><div class="stat-value">{{ \App\Support\Persian::digits($stats['active']) }}</div></div>
-            <div class="stat-card"><span class="muted text-xs">امتیاز قابل استفاده</span><div class="stat-value">{{ \App\Support\Persian::digits($stats['points']) }}</div></div>
             <div class="stat-card"><span class="muted text-xs">علاقه‌مندی‌ها</span><div class="stat-value">{{ \App\Support\Persian::digits($stats['wishlist']) }}</div></div>
         </div>
 
@@ -39,14 +38,6 @@
             </section>
 
             <aside class="space-y-4">
-                <div class="panel">
-                    <div class="flex items-center justify-between mb-2">
-                        <h2 class="font-semibold">باشگاه مشتریان</h2>
-                        <span class="badge badge-accent">{{ $tier?->name ?? 'استاندارد' }}</span>
-                    </div>
-                    <p class="text-sm muted leading-8">شما {{ \App\Support\Persian::digits($account->points_balance) }} امتیاز دارید و تاکنون {{ \App\Support\Persian::digits($account->lifetime_points) }} امتیاز کسب کرده‌اید.</p>
-                    <a href="{{ route('account.loyalty') }}" class="btn btn-soft btn-sm mt-3">جزئیات امتیازها</a>
-                </div>
                 <div class="panel">
                     <h2 class="font-semibold mb-2">اعلان‌ها</h2>
                     <p class="text-sm muted">{{ $unread > 0 ? \App\Support\Persian::digits($unread).' اعلان خوانده‌نشده دارید.' : 'اعلان جدیدی ندارید.' }}</p>

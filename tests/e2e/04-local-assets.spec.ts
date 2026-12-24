@@ -158,7 +158,7 @@ test('customer checkout/profile/support and admin pages work with third-party re
     customer.on('console', (m) => { if (m.type() === 'error') problems.push(`customer console: ${m.text()}`); });
     customer.on('pageerror', (e) => problems.push(`customer pageerror: ${e.message}`));
     await loginCustomer(customer, '09121110009');
-    for (const path of ['/account', '/account/profile', '/account/support', '/account/loyalty', '/account/orders']) {
+    for (const path of ['/account', '/account/profile', '/account/support', '/account/orders']) {
         const res = await customer.goto(path);
         expect(res?.status(), path).toBeLessThan(400);
         await assertImagesAndFonts(customer);

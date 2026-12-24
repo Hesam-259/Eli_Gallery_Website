@@ -77,7 +77,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/wishlist', Wishlist::class)->name('wishlist');
         Route::get('/profile', AccountProfile::class)->name('profile');
         Route::get('/addresses', AccountAddresses::class)->name('addresses');
-        Route::get('/loyalty', [AccountController::class, 'loyalty'])->name('loyalty');
         Route::get('/notifications', [AccountController::class, 'notifications'])->name('notifications');
         Route::post('/notifications/read', [AccountController::class, 'notificationsRead'])->name('notifications.read');
         Route::get('/support', SupportChat::class)->name('support');

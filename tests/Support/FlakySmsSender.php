@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Services\Sms\SmsResult;
 use App\Services\Sms\SmsSender;
 use Illuminate\Http\Client\ConnectionException;
 
@@ -17,17 +18,20 @@ class FlakySmsSender implements SmsSender
         self::$mode = $mode;
     }
 
-    public function send(string $mobile, string $message): bool
+    public function send(string $mobile, string $message): SmsResult
     {
         self::$calls++;
         if (self::$mode === 'transient' && self::$calls === 1) {
             throw new ConnectionException('timeout');
         }
+        if (self::$mode === 'uncertain') {
+            return SmsResult::uncertain('timeout');
+        }
         if (self::$mode === 'permanent') {
-            throw new \RuntimeException('provider rejected');
+            return SmsResult::rejected('provider rejected');
         }
 
-        return true;
+        return SmsResult::accepted();
     }
 
     public function name(): string

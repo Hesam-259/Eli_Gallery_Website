@@ -36,14 +36,6 @@ class SettingsService
         'color_dark_bg' => '#14110F',
         'color_signature_primary' => '#E3B7A0',
         'color_signature_bg' => '#2B161B',
-        'loyalty_enabled' => true,
-        'loyalty_points_per_toman' => 100000, // 1 point per X Toman
-        'loyalty_point_value_toman' => 500,   // value of 1 point on redemption
-        'loyalty_min_redeem_points' => 100,
-        'loyalty_points_expiry_days' => 365,
-        'loyalty_birthday_bonus' => 200,
-        'referral_reward_points' => 150,
-        'referral_referee_points' => 50,
         'review_edit_days' => 7,
         'return_window_days' => 7,
         'low_stock_threshold' => 3,
@@ -59,10 +51,9 @@ class SettingsService
      */
     public const STORE_KEYS = [
         'store_name', 'support_phone', 'support_email', 'support_hours', 'store_address',
-        'currency_label', 'digit_style', 'low_stock_threshold', 'loyalty_points_per_toman',
-        'loyalty_point_value_toman', 'loyalty_min_redeem_points', 'loyalty_points_expiry_days',
-        'referral_reward_points', 'referral_referee_points', 'review_edit_days', 'return_window_days',
-        'maintenance_message', 'google_verification', 'loyalty_enabled', 'store_closed',
+        'currency_label', 'digit_style', 'low_stock_threshold',
+        'review_edit_days', 'return_window_days',
+        'maintenance_message', 'google_verification', 'store_closed',
     ];
 
     /**

@@ -18,19 +18,16 @@ class Settings extends Component
     public array $form = [];
 
     private const NUMERIC_KEYS = [
-        'low_stock_threshold', 'loyalty_points_per_toman', 'loyalty_point_value_toman',
-        'loyalty_min_redeem_points', 'loyalty_points_expiry_days', 'referral_reward_points',
-        'referral_referee_points', 'review_edit_days', 'return_window_days',
+        'low_stock_threshold', 'review_edit_days', 'return_window_days',
     ];
 
     public function mount(SettingsService $settings): void
     {
         foreach (SettingsService::STORE_KEYS as $key) {
-            if (! in_array($key, ['loyalty_enabled', 'store_closed'], true)) {
+            if ($key !== 'store_closed') {
                 $this->form[$key] = $settings->get($key, '');
             }
         }
-        $this->form['loyalty_enabled'] = (bool) $settings->get('loyalty_enabled', true);
         $this->form['store_closed'] = (bool) $settings->get('store_closed', false);
     }
 
@@ -47,17 +44,10 @@ class Settings extends Component
             'form.currency_label' => ['required', 'string', 'max:20'],
             'form.digit_style' => ['required', 'in:fa,en'],
             'form.low_stock_threshold' => ['required', 'integer', 'min:0', 'max:1000'],
-            'form.loyalty_points_per_toman' => ['required', 'integer', 'min:1000', 'max:100000000'],
-            'form.loyalty_point_value_toman' => ['required', 'integer', 'min:1', 'max:1000000'],
-            'form.loyalty_min_redeem_points' => ['required', 'integer', 'min:1', 'max:1000000'],
-            'form.loyalty_points_expiry_days' => ['required', 'integer', 'min:0', 'max:3650'],
-            'form.referral_reward_points' => ['required', 'integer', 'min:0', 'max:1000000'],
-            'form.referral_referee_points' => ['required', 'integer', 'min:0', 'max:1000000'],
             'form.review_edit_days' => ['required', 'integer', 'min:0', 'max:365'],
             'form.return_window_days' => ['required', 'integer', 'min:0', 'max:365'],
             'form.maintenance_message' => ['nullable', 'string', 'max:500'],
             'form.google_verification' => ['nullable', 'string', 'max:100'],
-            'form.loyalty_enabled' => ['boolean'],
             'form.store_closed' => ['boolean'],
         ]);
 
@@ -68,7 +58,7 @@ class Settings extends Component
                 continue;
             }
             $value = $form[$key];
-            if (in_array($key, ['loyalty_enabled', 'store_closed'], true)) {
+            if ($key === 'store_closed') {
                 $value = (bool) $value;
             } elseif (in_array($key, self::NUMERIC_KEYS, true)) {
                 $value = (int) $value;

@@ -5,8 +5,6 @@ namespace Tests\Feature;
 use App\Livewire\Admin\Reports;
 use App\Models\Coupon;
 use App\Models\CouponUsage;
-use App\Models\LoyaltyAccount;
-use App\Models\LoyaltyTransaction;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -32,7 +30,6 @@ class ReportsSeparationTest extends TestCase
             'subtotal' => 0,
             'discount_total' => 0,
             'shipping_cost' => 0,
-            'loyalty_discount' => 0,
             'gift_card_amount' => 0,
             'total' => 0,
             'shipping_method_name' => 'پست پیشتاز',
@@ -68,13 +65,6 @@ class ReportsSeparationTest extends TestCase
 
         CouponUsage::create(['coupon_id' => $coupon->id, 'user_id' => $user->id, 'order_id' => $realPaid->id, 'amount' => 10000, 'used_at' => now(), 'is_test' => false]);
         CouponUsage::create(['coupon_id' => $coupon->id, 'user_id' => $user->id, 'order_id' => $testPaid->id, 'amount' => 5000, 'used_at' => now(), 'is_test' => true]);
-
-        $account = LoyaltyAccount::where('user_id', $user->id)->firstOrFail();
-        LoyaltyTransaction::create(['loyalty_account_id' => $account->id, 'points' => 200, 'type' => 'earn', 'reason' => 'واقعی', 'order_id' => $realPaid->id, 'is_test' => false, 'created_at' => now()]);
-        LoyaltyTransaction::create(['loyalty_account_id' => $account->id, 'points' => 300, 'type' => 'earn', 'reason' => 'آزمایشی', 'order_id' => $testPaid->id, 'is_test' => true, 'created_at' => now()]);
-        LoyaltyTransaction::create(['loyalty_account_id' => $account->id, 'points' => 100, 'type' => 'redeem', 'reason' => 'واقعی', 'order_id' => $realPaid->id, 'is_test' => false, 'created_at' => now()]);
-        LoyaltyTransaction::create(['loyalty_account_id' => $account->id, 'points' => 40, 'type' => 'redeem', 'reason' => 'آزمایشی', 'order_id' => $testPaid->id, 'is_test' => true, 'created_at' => now()]);
-        LoyaltyTransaction::create(['loyalty_account_id' => $account->id, 'points' => -50, 'type' => 'reversal', 'reason' => 'برگشت', 'order_id' => $realPaid->id, 'is_test' => false, 'created_at' => now()]);
 
         return [$user, $product, $coupon, $realPaid, $testPaid];
     }
@@ -113,11 +103,6 @@ class ReportsSeparationTest extends TestCase
                 && $s['test_refunds'] === 300000
                 && $s['cancelled_real'] === 1
                 && $s['cancelled_test'] === 0)
-            ->assertViewHas('loyalty', fn ($l) => $l['earned'] === 200
-                && $l['test_earned'] === 300
-                && $l['redeemed'] === 100
-                && $l['test_redeemed'] === 40
-                && $l['reversed'] === 50)
             ->assertViewHas('topProducts', function ($rows) {
                 $row = $rows->firstWhere('product_name', '!=', null);
 
@@ -157,7 +142,7 @@ class ReportsSeparationTest extends TestCase
 
         $customersCsv = $this->csv($component->export('customers'));
         $this->assertSame(
-            ['name', 'mobile', 'email', 'status', 'real_paid_orders', 'test_paid_orders', 'real_points', 'created_at'],
+            ['name', 'mobile', 'email', 'status', 'real_paid_orders', 'test_paid_orders', 'created_at'],
             $customersCsv[0]
         );
         $customerRow = collect(array_slice($customersCsv, 1))->first(fn ($r) => $r[1] === '09120000000');

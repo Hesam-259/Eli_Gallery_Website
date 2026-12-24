@@ -5,18 +5,17 @@ namespace Tests\Feature;
 use App\Jobs\ProcessCampaignRecipients;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
-use App\Models\LoyaltyAccount;
-use App\Models\LoyaltyLot;
-use App\Models\LoyaltyTransaction;
 use App\Models\Order;
+use App\Models\OrderRefund;
+use App\Models\OtpCode;
+use App\Models\ReturnRequest;
 use App\Models\User;
-use App\Services\LoyaltyService;
 use App\Services\OrderService;
-use App\Services\SettingsService;
+use App\Services\OtpService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Hash;
 use Tests\Support\ConcurrentTestSmsManager;
 
 /**
@@ -105,29 +104,6 @@ class ConcurrencyMysqlTest extends BaseTestCase
         return $results;
     }
 
-    public function test_concurrent_loyalty_redeem_cannot_overdraw_the_same_account(): void
-    {
-        $user = User::where('mobile', '09120000000')->firstOrFail();
-        app(LoyaltyService::class)->adjust($user, 500, 'موجودی اولیه تست همزمانی');
-        $userId = $user->id;
-
-        $results = $this->runConcurrent([
-            fn () => app(LoyaltyService::class)->redeem(User::findOrFail($userId), 300, 150000, null, false),
-            fn () => app(LoyaltyService::class)->redeem(User::findOrFail($userId), 300, 150000, null, false),
-        ]);
-
-        $successes = count(array_filter($results, fn ($r) => $r['ok'] === true));
-        $validationFailures = count(array_filter($results, fn ($r) => $r['ok'] === false && ($r['class'] ?? '') === ValidationException::class));
-        $this->assertSame(1, $successes, 'Only one concurrent redemption may succeed: '.json_encode($results));
-        $this->assertSame(1, $validationFailures, 'The other redemption must fail validation: '.json_encode($results));
-
-        $this->assertSame(200, app(LoyaltyService::class)->realBalance($user));
-        $account = LoyaltyAccount::where('user_id', $user->id)->firstOrFail();
-        $this->assertSame(200, (int) $account->points_balance);
-        $this->assertSame(1, LoyaltyTransaction::where('loyalty_account_id', $account->id)->where('type', 'redeem')->count());
-        $this->assertGreaterThanOrEqual(1, (int) LoyaltyTransaction::where('loyalty_account_id', $account->id)->where('type', 'redeem')->sum('points'));
-    }
-
     public function test_two_workers_cannot_claim_the_same_campaign_recipient(): void
     {
         $user = User::where('mobile', '09120000000')->firstOrFail();
@@ -208,44 +184,95 @@ class ConcurrencyMysqlTest extends BaseTestCase
         @unlink($log);
     }
 
-    public function test_expiration_and_refund_racing_on_same_lot_never_double_counts(): void
+    public function test_otp_wrong_codes_concurrently_never_exceed_max_attempts(): void
     {
-        app(SettingsService::class)->set('loyalty_min_redeem_points', 10);
-        app(SettingsService::class)->set('loyalty_points_expiry_days', 30);
-        $user = User::where('mobile', '09120000000')->firstOrFail();
-        $loyalty = app(LoyaltyService::class);
-        $order = Order::create([
-            'order_number' => Order::generateNumber(), 'user_id' => $user->id,
-            'status' => 'payment_confirmed', 'payment_status' => 'paid',
-            'subtotal' => 10000000, 'total' => 10000000, 'is_test_transaction' => false, 'paid_at' => now(),
+        $mobile = '09121112222';
+        OtpCode::create([
+            'mobile' => $mobile, 'purpose' => 'login', 'code_hash' => Hash::make('123456'),
+            'expires_at' => now()->addMinutes(2), 'created_at' => now(),
         ]);
-        $this->assertSame(100, $loyalty->earnForOrder($order, false));
-        $spend = Order::create([
-            'order_number' => Order::generateNumber(), 'user_id' => $user->id,
-            'status' => 'payment_confirmed', 'payment_status' => 'paid',
-            'subtotal' => 20000000, 'total' => 20000000, 'is_test_transaction' => false, 'paid_at' => now(),
+
+        $results = $this->runConcurrent(array_fill(0, 8, function () use ($mobile) {
+            return app(OtpService::class)->verify($mobile, '000000', 'login');
+        }));
+
+        foreach ($results as $r) {
+            $this->assertTrue($r['ok'], json_encode($r));
+            $this->assertFalse($r['result']['ok']);
+        }
+        $this->assertSame(5, (int) OtpCode::where('mobile', $mobile)->value('attempts'));
+
+        // Correct code is now blocked too.
+        $this->assertFalse(app(OtpService::class)->verify($mobile, '123456', 'login')['ok']);
+    }
+
+    public function test_otp_correct_code_can_only_be_consumed_once_concurrently(): void
+    {
+        $mobile = '09121112223';
+        OtpCode::create([
+            'mobile' => $mobile, 'purpose' => 'login', 'code_hash' => Hash::make('123456'),
+            'expires_at' => now()->addMinutes(2), 'created_at' => now(),
         ]);
-        $loyalty->redeem($user, 60, 100000, $spend->id, false);
-        $earnTxn = LoyaltyTransaction::where('idempotency_key', 'earn:order:'.$order->id)->firstOrFail();
-        LoyaltyLot::where('source_transaction_id', $earnTxn->id)->update(['expires_at' => now()->subDay()]);
-        $orderId = $order->id;
 
         $results = $this->runConcurrent([
-            fn () => app(OrderService::class)->processRefund(Order::findOrFail($orderId), 'admin', 1, 'بازگشت هم‌زمان'),
-            fn () => app(LoyaltyService::class)->expirePoints(),
+            fn () => app(OtpService::class)->verify($mobile, '123456', 'login'),
+            fn () => app(OtpService::class)->verify($mobile, '123456', 'login'),
         ]);
-        $this->assertTrue($results[0]['ok'], json_encode($results[0]));
-        $this->assertTrue($results[1]['ok'], json_encode($results[1]));
 
-        // Ledger starts +100 -60 = 40; full refund/reversal of the unexpired
-        // obligation leaves -60 regardless of which worker wins the race.
-        $this->assertSame(60, $loyalty->debt($user), json_encode($results));
-        $this->assertSame(0, $loyalty->realBalance($user));
-        $signed = LoyaltyTransaction::where('loyalty_account_id', LoyaltyLot::where('source_transaction_id', $earnTxn->id)->value('loyalty_account_id'))
-            ->where('is_test', false)->get()
-            ->sum(fn ($t) => in_array($t->type, ['redeem', 'expire'], true) ? -(int) $t->points : (int) $t->points);
-        $this->assertSame(-60, (int) $signed);
-        $this->assertSame(0, (int) LoyaltyLot::where('is_test', false)->sum('points_remaining'));
-        $this->assertSame(1, LoyaltyTransaction::where('type', 'reversal')->count());
+        $success = count(array_filter($results, fn ($r) => $r['ok'] && ($r['result']['ok'] ?? false) === true));
+        $this->assertSame(1, $success, json_encode($results));
+        $this->assertNotNull(OtpCode::where('mobile', $mobile)->value('used_at'));
+    }
+
+    public function test_concurrent_otp_requests_without_existing_record_create_only_one_code(): void
+    {
+        config(['eli.sms.driver' => 'array', 'eli.otp.test_code' => null]);
+        $mobile = '09121112224';
+        $this->assertSame(0, OtpCode::where('mobile', $mobile)->count());
+
+        $results = $this->runConcurrent([
+            fn () => app(OtpService::class)->request($mobile, 'login', '10.0.0.1'),
+            fn () => app(OtpService::class)->request($mobile, 'login', '10.0.0.2'),
+        ]);
+
+        foreach ($results as $r) {
+            $this->assertTrue($r['ok'], json_encode($r));
+        }
+        $okCount = count(array_filter($results, fn ($r) => ($r['result']['ok'] ?? false) === true));
+        $this->assertSame(1, $okCount, json_encode($results));
+        $this->assertSame(1, OtpCode::where('mobile', $mobile)->count());
+        $this->assertSame(1, OtpCode::where('mobile', $mobile)->whereNull('used_at')->count());
+    }
+
+    public function test_two_admins_completing_same_return_refund_and_restock_exactly_once(): void
+    {
+        $user = User::where('mobile', '09120000000')->firstOrFail();
+        $order = Order::create([
+            'order_number' => Order::generateNumber(), 'user_id' => $user->id,
+            'status' => 'return_requested', 'payment_status' => 'paid',
+            'subtotal' => 100000, 'discount_total' => 0, 'shipping_cost' => 0,
+            'gift_card_amount' => 0, 'total' => 100000, 'is_test_transaction' => false,
+        ]);
+        $return = ReturnRequest::create([
+            'order_id' => $order->id, 'user_id' => $user->id, 'reason' => 'تست همزمانی',
+            'status' => 'approved', 'order_status_before' => 'delivered',
+        ]);
+        $orderId = $order->id;
+        $returnId = $return->id;
+
+        $results = $this->runConcurrent([
+            fn () => app(OrderService::class)->completeReturn(ReturnRequest::findOrFail($returnId), 1)->status,
+            fn () => app(OrderService::class)->completeReturn(ReturnRequest::findOrFail($returnId), 2)->status,
+        ]);
+
+        foreach ($results as $r) {
+            $this->assertTrue($r['ok'], json_encode($r));
+            $this->assertSame('completed', $r['result']);
+        }
+        $this->assertSame('completed', $return->fresh()->status);
+        $this->assertSame('refunded', $order->fresh()->status);
+        $this->assertSame('refunded', $order->fresh()->payment_status);
+        $this->assertSame(1, OrderRefund::where('order_id', $orderId)->count());
+        $this->assertSame(1, Order::findOrFail($orderId)->events()->where('to_status', 'returned')->count());
     }
 }

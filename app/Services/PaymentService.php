@@ -38,7 +38,6 @@ class PaymentService
     public function __construct(
         private OrderService $orders,
         private InventoryService $inventory,
-        private LoyaltyService $loyalty,
         private NotificationService $notifications,
     ) {}
 
@@ -72,7 +71,7 @@ class PaymentService
             ]);
 
             if ((int) $order->total === 0 && $order->status === 'awaiting_payment') {
-                // Fully covered by gift card / points: mark as paid test order immediately.
+                // Fully covered by gift card: mark as paid test order immediately.
                 $this->simulate($attempt, 'success');
 
                 return $attempt->fresh();
@@ -137,10 +136,6 @@ class PaymentService
                             Product::whereKey($item->product_id)->increment('sold_count', $item->quantity);
                         }
                     }
-                }
-                $this->loyalty->earnForOrder($order, $isTest);
-                if (! $isTest) {
-                    $this->loyalty->completeReferral($order->user, $order);
                 }
                 $this->notifications->notify(
                     $order->user,

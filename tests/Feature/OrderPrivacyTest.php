@@ -32,7 +32,7 @@ class OrderPrivacyTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $customer, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $customer);
         $attempt = app(PaymentService::class)->start($order);
         app(PaymentService::class)->simulate($attempt, 'success');
 
@@ -63,7 +63,7 @@ class OrderPrivacyTest extends TestCase
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
         $method = ShippingMethod::where('is_active', true)->firstOrFail();
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $customer, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $customer);
 
         Livewire::actingAs($admin)->test(Orders::class)
             ->call('viewOrder', $order->id)

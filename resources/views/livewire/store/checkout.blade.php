@@ -168,18 +168,6 @@
                         <div class="flex justify-between gap-4"><span class="muted">تعداد اقلام</span><span>{{ \App\Support\Persian::digits($totals['quantity']) }} عدد</span></div>
                     </div>
 
-                    @if ($pointsBalance >= (int) setting('loyalty_min_redeem_points', 100) && $maxRedeem['points'] > 0)
-                        <div class="mt-6 p-4 rounded-2xl" style="background: var(--surface-2)">
-                            <label for="redeem" class="label">استفاده از امتیاز باشگاه مشتریان</label>
-                            <div class="flex flex-wrap items-center gap-3">
-                                <input id="redeem" type="number" min="0" max="{{ $maxRedeem['points'] }}" step="1" class="input ltr-num !w-40" wire:model.live.debounce.400ms="redeemPoints">
-                                <span class="text-xs muted">موجودی قابل استفاده: {{ \App\Support\Persian::digits($maxRedeem['points']) }} امتیاز (هر امتیاز {{ toman(setting('loyalty_point_value_toman', 500)) }})</span>
-                                <button type="button" class="btn btn-soft btn-sm" wire:click="$set('redeemPoints', {{ $maxRedeem['points'] }})">استفاده از حداکثر</button>
-                            </div>
-                            @error('points') <p class="error-text">{{ $message }}</p> @enderror
-                        </div>
-                    @endif
-
                     <div class="flex flex-wrap gap-3 mt-6">
                         <button type="button" class="btn btn-ghost" wire:click="previousStep">مرحله قبل</button>
                         <button type="button" class="btn btn-primary btn-lg flex-1 min-w-[220px]" wire:click="placeOrder" wire:loading.attr="disabled">
@@ -215,9 +203,6 @@
                         <div class="flex justify-between"><span class="muted">تخفیف</span><span class="text-success">− {{ toman($preview['discount']) }}</span></div>
                     @endif
                     <div class="flex justify-between"><span class="muted">ارسال</span><span>{{ $method ? ($preview['shipping'] == 0 ? 'رایگان' : toman($preview['shipping'])) : '—' }}</span></div>
-                    @if ($preview['loyalty_discount'] > 0)
-                        <div class="flex justify-between"><span class="muted">امتیاز استفاده‌شده</span><span class="text-success">− {{ toman($preview['loyalty_discount']) }}</span></div>
-                    @endif
                     @if ($preview['gift_card_amount'] > 0)
                         <div class="flex justify-between"><span class="muted">کارت هدیه</span><span class="text-success">− {{ toman($preview['gift_card_amount']) }}</span></div>
                     @endif

@@ -35,7 +35,7 @@ class AdminActionsTest extends TestCase
         $admin = $this->admin();
         $component = Livewire::actingAs($admin)->test(Settings::class)
             ->set('form.store_name', 'الی گالری تست')
-            ->set('form.loyalty_points_per_toman', 50000);
+            ->set('form.low_stock_threshold', 5);
         $component->call('save')->assertHasNoErrors();
 
         $this->assertSame('"الی گالری تست"', Setting::where('key', 'store_name')->value('value'));

@@ -3,11 +3,9 @@
 namespace App\Livewire\Admin;
 
 use App\Models\Coupon;
-use App\Models\LoyaltyTransaction;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
-use App\Models\Referral;
 use App\Models\ReturnRequest;
 use App\Models\User;
 use Carbon\Carbon;
@@ -167,20 +165,7 @@ class Reports extends Component
             ->withSum(['usages as test_usages_sum_amount' => $testUsage], 'amount')
             ->orderByDesc('real_usages_count')->orderByDesc('test_usages_count')->limit(10)->get();
 
-        $loyaltyBase = fn () => LoyaltyTransaction::whereBetween('created_at', [$from, $to]);
-        $loyalty = [
-            'earned' => (int) $loyaltyBase()->where('type', 'earn')->where('is_test', false)->sum('points'),
-            'test_earned' => (int) $loyaltyBase()->where('type', 'earn')->where('is_test', true)->sum('points'),
-            'redeemed' => (int) abs((float) $loyaltyBase()->where('type', 'redeem')->where('is_test', false)->sum('points')),
-            'test_redeemed' => (int) abs((float) $loyaltyBase()->where('type', 'redeem')->where('is_test', true)->sum('points')),
-            'expired' => (int) abs((float) $loyaltyBase()->where('type', 'expire')->where('is_test', false)->sum('points')),
-            'reversed' => (int) abs((float) $loyaltyBase()->where('type', 'reversal')->where('is_test', false)->sum('points')),
-            'test_reversed' => (int) abs((float) $loyaltyBase()->where('type', 'reversal')->where('is_test', true)->sum('points')),
-            'referrals' => Referral::whereBetween('created_at', [$from, $to])->count(),
-            'referrals_rewarded' => Referral::whereBetween('created_at', [$from, $to])->where('status', 'rewarded')->count(),
-        ];
-
-        return compact('summary', 'statusRows', 'shippingRows', 'topProducts', 'couponPerf', 'loyalty', 'products', 'from', 'to');
+        return compact('summary', 'statusRows', 'shippingRows', 'topProducts', 'couponPerf', 'products', 'from', 'to');
     }
 
     public function export(string $type)
@@ -206,11 +191,11 @@ class Reports extends Component
             $testPaid = fn ($q) => $q->where('is_test_transaction', true)->where('payment_status', 'paid_test')->whereNotIn('status', ['refunded', 'cancelled']);
             $rows = User::where('is_admin', false)
                 ->withCount(['orders as real_paid_orders' => $realPaid, 'orders as test_paid_orders' => $testPaid])
-                ->with('loyaltyAccount')->latest()->get()->map(fn ($u) => [
+                ->latest()->get()->map(fn ($u) => [
                     $u->name, $u->mobile, $u->email, $u->is_active ? 'فعال' : 'غیرفعال',
-                    $u->real_paid_orders, $u->test_paid_orders, $u->loyaltyAccount?->points_balance ?? 0, $u->created_at?->toDateTimeString(),
+                    $u->real_paid_orders, $u->test_paid_orders, $u->created_at?->toDateTimeString(),
                 ]);
-            $header = ['name', 'mobile', 'email', 'status', 'real_paid_orders', 'test_paid_orders', 'real_points', 'created_at'];
+            $header = ['name', 'mobile', 'email', 'status', 'real_paid_orders', 'test_paid_orders', 'created_at'];
         }
 
         $safe = function (array $row): array {

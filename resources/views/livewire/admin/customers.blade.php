@@ -15,25 +15,12 @@
                 </div>
             </div>
 
-            <div class="grid gap-5 lg:grid-cols-3">
+            <div class="grid gap-5 lg:grid-cols-2">
                 <div class="p-4 rounded-xl text-sm" style="background: var(--surface-2)">
                     <h3 class="font-semibold mb-2">اطلاعات پروفایل</h3>
                     <p>نام: {{ trim(($selected->profile?->first_name ?? '').' '.($selected->profile?->last_name ?? '')) ?: '—' }}</p>
                     <p>کد ملی: <bdi class="ltr-num">{{ $selected->profile?->national_code ?: '—' }}</bdi></p>
                     <p>تاریخ تولد: {{ $selected->profile?->birth_date ? jalali($selected->profile->birth_date) : '—' }}</p>
-                    <p>کد معرف: <bdi class="ltr-num">{{ $selected->profile?->referral_code }}</bdi></p>
-                </div>
-                <div class="p-4 rounded-xl text-sm" style="background: var(--surface-2)">
-                    <h3 class="font-semibold mb-2">باشگاه مشتریان</h3>
-                    <p>امتیاز قابل استفاده: <strong>{{ \App\Support\Persian::digits($balance) }}</strong></p>
-                    <p>سطح: {{ $selected->loyaltyAccount?->tier_slug ?? 'standard' }} · مجموع: {{ \App\Support\Persian::digits($selected->loyaltyAccount?->lifetime_points ?? 0) }}</p>
-                    <div class="grid grid-cols-2 gap-2 mt-3">
-                        <input type="number" class="input !min-h-[40px] text-xs ltr-num" placeholder="مثلا 100 یا -50" wire:model="points" aria-label="مقدار امتیاز">
-                        <input type="text" class="input !min-h-[40px] text-xs" placeholder="دلیل تغییر *" wire:model="pointsReason" aria-label="دلیل تغییر امتیاز">
-                    </div>
-                    @error('points') <p class="error-text">{{ $message }}</p> @enderror
-                    @error('pointsReason') <p class="error-text">{{ $message }}</p> @enderror
-                    <button type="button" class="btn btn-sm btn-primary mt-2" wire:click="adjustPoints">ثبت تعدیل امتیاز</button>
                 </div>
                 <div class="p-4 rounded-xl text-sm" style="background: var(--surface-2)">
                     <h3 class="font-semibold mb-2">نشانی‌ها ({{ $selected->addresses->count() }})</h3>

@@ -50,11 +50,6 @@ class User extends Authenticatable
         return $this->hasMany(Order::class);
     }
 
-    public function loyaltyAccount()
-    {
-        return $this->hasOne(LoyaltyAccount::class);
-    }
-
     public function wishlist()
     {
         return $this->belongsToMany(Product::class, 'wishlists')->withTimestamps();
@@ -97,7 +92,6 @@ class User extends Authenticatable
     {
         return $this->profile ?? $this->profile()->create([
             'first_name' => $this->name,
-            'referral_code' => strtoupper('ELI'.random_int(10000, 99999)),
         ]);
     }
 }

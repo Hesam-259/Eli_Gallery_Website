@@ -52,7 +52,6 @@
                     <div class="space-y-2 text-sm">
                         <div class="flex justify-between"><span class="muted">جمع اقلام</span><span>{{ toman($order->subtotal) }}</span></div>
                         @if ($order->discount_total > 0)<div class="flex justify-between"><span class="muted">تخفیف</span><span class="text-success">− {{ toman($order->discount_total) }}</span></div>@endif
-                        @if ($order->loyalty_discount > 0)<div class="flex justify-between"><span class="muted">امتیاز استفاده‌شده ({{ \App\Support\Persian::digits($order->loyalty_points_redeemed) }} امتیاز)</span><span class="text-success">− {{ toman($order->loyalty_discount) }}</span></div>@endif
                         @if ($order->gift_card_amount > 0)<div class="flex justify-between"><span class="muted">کارت هدیه</span><span class="text-success">− {{ toman($order->gift_card_amount) }}</span></div>@endif
                         <div class="flex justify-between"><span class="muted">ارسال ({{ $order->shipping_method_name }})</span><span>{{ $order->shipping_cost == 0 ? 'رایگان' : toman($order->shipping_cost) }}</span></div>
                         <div class="flex justify-between font-bold text-base pt-2 border-t" style="border-color: var(--line)"><span>مبلغ کل</span><span>{{ toman($order->total) }}</span></div>

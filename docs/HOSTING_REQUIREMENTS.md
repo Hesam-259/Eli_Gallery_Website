@@ -9,7 +9,7 @@
 | MySQL / MariaDB | MySQL 8 / MariaDB 10.4 | MySQL 8.0+ |
 | فضای دیسک | 150MB | 500MB (به‌همراه فایل‌های آپلودی) |
 | پهنای باند | معمولی | بسته به ترافیک |
-| Cron | ۱ کرون | هر ۱۰ دقیقه `eli:expire` |
+| Cron | ۱ کرون هر دقیقه + ۱ کرون ۱۰ دقیقه‌ای | هر دقیقه `schedule:run` (صف/بازیابی کمپین + `eli:expire`) |
 
 ## افزونه‌های PHP
 
@@ -21,7 +21,7 @@
 
 - بدون Redis، بدون Node، بدون WebSocket، بدون سرویس خارجی اجباری.
 - بدون symlink؛ سرو رسانه از طریق مسیر کنترل‌شده `/media/{path}`.
-- بدون وابستگی به `exec`/`proc_open` یا Cron داخل کد.
+- بدون وابستگی به `exec`/`proc_open`؛ Cron فقط برای `schedule:run` مورد نیاز است و قفل Worker با `flock` انجام می‌شود.
 
 ## سیاست‌های PHP پیشنهادی روی DirectAdmin
 
@@ -46,8 +46,9 @@ max_execution_time = 60
 
 - **PHP:** 8.3 یا بالاتر (تست‌شده با 8.4). افزونه‌های لازم: PDO MySQL، Mbstring، OpenSSL، GD، Fileinfo، Zip.
 - **Node/Composer روی هاست لازم نیست:** بسته `vendor/` و `public/build` را دارد.
-- **صف:** `QUEUE_CONNECTION=database` پیشنهاد می‌شود؛ جاب کمپین‌ها تکه‌ای (۵۰ گیرنده) است. اگر cron/worker ندارید می‌توانید روی هاست از `QUEUE_CONNECTION=sync` استفاده کنید (برای لیست‌های کوچک مناسب است).
-- **cron:** اجرای `php artisan schedule:run` هر دقیقه یا حداقل `php artisan eli:expire` برای آزادسازی رزروهای منقضی.
+- **صف (v1.0.3):** `QUEUE_CONNECTION=database` الزامی است؛ Job واقعی `ProcessCampaignRecipients` با Batch حداکثر ۱۰ گیرنده اجرا می‌شود. Cron هر دقیقه `schedule:run` یا `eli:queue-work` را صدا بزند (قفل `flock` مانع هم‌پوشانی Worker می‌شود) و `eli:campaign-recover` نیز هر دقیقه اجرا شود. `QUEUE_CONNECTION=sync` برای کمپین‌های واقعی توصیه نمی‌شود.
+- **OTP واقعی:** در production درایور `log/array` غیرفعال است؛ تا زمانی که Provider واقعی تنظیم نشود ورود مشتری با پیام خطای کنترل‌شده متوقف می‌ماند.
+- **cron:** اجرای `php artisan schedule:run` هر دقیقه (شامل `eli:queue-work`، `eli:campaign-recover` و هر ۱۰ دقیقه `eli:expire`).
 - **نشست مدیر:** متغیر `ADMIN_SESSION_MINUTES` (پیش‌فرض ۱۲۰ دقیقه) و `CSP_REPORT_ONLY=false`.
 - **CSP:** هدر غیرنسی؛ اگر وب‌سرور هدر را حذف/دوباره تنظیم می‌کند، نباید CSP داخلی را بازنویسی کند.
 - **Document Root:** باید به `public/` اشاره کند. اگر امکان تغییر Document Root نیست، طبق `docs/HOSTING_COMPATIBILITY.md` فایل‌های `public/` را در `public_html` قرار دهید و مسیرهای `../eli` به ریشه برنامه اشاره کنند؛ **هرگز پوشه `app/`، `vendor/`، `.env` یا `storage/` را مستقیماً در `public_html` قرار ندهید.**

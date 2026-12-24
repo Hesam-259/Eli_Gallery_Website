@@ -15,7 +15,6 @@ use App\Models\Collection;
 use App\Models\Coupon;
 use App\Models\GiftCard;
 use App\Models\HomepageSection;
-use App\Models\LoyaltyTier;
 use App\Models\Page;
 use App\Models\Post;
 use App\Models\Product;
@@ -23,6 +22,7 @@ use App\Models\ProductVariant;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\SettingsService;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -230,17 +230,9 @@ class AdminCrudSecurityTest extends TestCase
         $this->assertSame('یادداشت جدید', $card->fresh()->recipient_note);
         $this->assertSame(250000, (int) $card->fresh()->balance);
 
-        // Loyalty tier editing.
-        Livewire::actingAs($admin)->test(Marketing::class)
-            ->call('setTab', 'tiers')
-            ->call('edit', LoyaltyTier::where('slug', 'silver')->firstOrFail()->id)
-            ->set('form.name', 'نقره‌ای ویژه')
-            ->set('form.sort_order', 7)
-            ->set('form.is_active', true)
-            ->call('save')
-            ->assertHasNoErrors();
-        $this->assertSame('نقره‌ای ویژه', LoyaltyTier::where('slug', 'silver')->firstOrFail()->name);
-        $this->assertSame(7, (int) LoyaltyTier::where('slug', 'silver')->firstOrFail()->sort_order);
+        // Loyalty tiers are removed: the tab no longer exists and no tier model/table remains.
+        $this->assertFalse(class_exists('App\Models\LoyaltyTier', false));
+        $this->assertFalse(Schema::hasTable('loyalty_tiers'));
     }
 
     public function test_content_crud_sanitizes_html_and_protects_immutable_section_fields(): void
@@ -335,7 +327,8 @@ class AdminCrudSecurityTest extends TestCase
         $settings = app(SettingsService::class);
         $this->assertSame('الی گالری تست', $settings->get('store_name'));
         $this->assertSame('الی گالری تست', json_decode(Setting::where('key', 'store_name')->firstOrFail()->value, true));
-        $this->assertFalse((bool) $settings->get('loyalty_enabled'));
+        $this->assertNull(Setting::where('key', 'loyalty_enabled')->first());
+        $this->assertFalse($settings->isAllowedKey('loyalty_enabled'));
         $this->assertTrue((bool) $settings->get('store_closed'));
         $this->assertNull(Setting::where('key', 'evil_key')->first());
         $this->assertNull(Setting::where('key', 'admin_note')->first());

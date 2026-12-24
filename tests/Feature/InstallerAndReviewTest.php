@@ -166,7 +166,7 @@ class InstallerAndReviewTest extends TestCase
         $this->actingAs($user);
         $cart = app(CartService::class);
         $cart->add($product->id, $variant->id, 1);
-        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user, 0);
+        $order = app(OrderService::class)->placeOrder($cart->cart(), ['receiver_name' => 'تست'], $method, $user);
         $admin = User::where('email', 'admin@eli.test')->firstOrFail();
         $service = app(OrderService::class);
 
