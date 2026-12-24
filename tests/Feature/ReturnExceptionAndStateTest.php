@@ -8,7 +8,6 @@ use App\Models\ReturnRequest;
 use App\Models\User;
 use App\Services\OrderService;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -66,7 +65,11 @@ class ReturnExceptionAndStateTest extends TestCase
         $order = $this->deliveredOrder($user);
         $this->withoutExceptionHandling();
         Log::spy();
-        DB::unprepared("CREATE TRIGGER fail_return_insert BEFORE INSERT ON return_requests WHEN NEW.reason LIKE '%simulate-db-error%' BEGIN SELECT RAISE(ABORT, 'simulated unrelated database failure'); END;");
+        // Simulate an unrelated database failure during the model insert in a
+        // database-agnostic way (no SQL trigger syntax differences).
+        ReturnRequest::creating(function () {
+            throw new QueryException('mysql', 'select 1', [], new \PDOException('SQLSTATE[42000]: simulated unrelated database failure'));
+        });
 
         try {
             $this->post(route('account.orders.return', $order), ['reason' => 'simulate-db-error and enough length text']);
