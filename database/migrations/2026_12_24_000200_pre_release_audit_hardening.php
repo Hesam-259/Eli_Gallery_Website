@@ -91,11 +91,13 @@ return new class extends Migration
         }
         if (Schema::hasColumn('coupon_usages', 'is_test')) {
             Schema::table('coupon_usages', function (Blueprint $table) {
+                $table->dropIndex(['is_test']);
                 $table->dropColumn('is_test');
             });
         }
         if (Schema::hasColumn('gift_card_transactions', 'is_test')) {
             Schema::table('gift_card_transactions', function (Blueprint $table) {
+                $table->dropIndex(['is_test']);
                 $table->dropColumn('is_test');
             });
         }

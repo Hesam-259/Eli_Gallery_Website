@@ -698,8 +698,13 @@ return new class extends Migration
             'brands', 'categories', 'login_events', 'otp_codes', 'addresses', 'customer_profiles',
             'permission_role', 'permissions', 'roles',
         ];
-        foreach ($tables as $table) {
-            Schema::dropIfExists($table);
+        Schema::disableForeignKeyConstraints();
+        try {
+            foreach ($tables as $table) {
+                Schema::dropIfExists($table);
+            }
+        } finally {
+            Schema::enableForeignKeyConstraints();
         }
     }
 };
