@@ -410,9 +410,10 @@ class V104HardeningTest extends TestCase
     public function test_loyalty_preflight_reports_unexpected_custom_column_and_published_migration_is_immutable(): void
     {
         // The published v1.0.3 migration must stay byte-identical to main.
-        $base = trim((string) shell_exec('git show 01237e8c2ab3af35302e544c7dcb60ede163e384:database/migrations/2026_12_27_000500_remove_loyalty.php'));
-        $current = trim((string) file_get_contents(database_path('migrations/2026_12_27_000500_remove_loyalty.php')));
-        $this->assertSame($base, $current, 'Published v1.0.3 migration must not be modified');
+        // Hash is pinned so the check works in shallow CI checkouts without git history.
+        $expectedSha256 = 'dc85bc22d47993312899c9114582b68e8597d062f8e6e94219d23e957d137661';
+        $current = (string) file_get_contents(database_path('migrations/2026_12_27_000500_remove_loyalty.php'));
+        $this->assertSame($expectedSha256, hash('sha256', str_replace("\r\n", "\n", $current)), 'Published v1.0.3 migration must not be modified');
 
         Schema::table('customer_profiles', function (Blueprint $table) {
             $table->string('custom_extension')->nullable();
