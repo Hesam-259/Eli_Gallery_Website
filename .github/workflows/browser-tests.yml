@@ -48,6 +48,7 @@ jobs:
 
       - name: Run Playwright tests
         run: |
+          set +e
           set -o pipefail
           npx playwright test 2>&1 | tee /tmp/playwright-output.txt
           status=$?
@@ -58,7 +59,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            escaped=$(tail -n 120 /tmp/playwright-output.txt | sed -e 's/%/%25/g' -e 's/\r//g' -e ':a;N;$!ba;s/\n/%0A/g')
+            escaped=$(tail -n 100 /tmp/playwright-output.txt | tr '\r' ' ' | sed -e 's/%/%25/g' -e ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=Playwright failure detail::${escaped}"
           fi
           exit $status
