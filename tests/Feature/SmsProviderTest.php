@@ -43,22 +43,21 @@ class SmsProviderTest extends TestCase
         $this->assertTrue($noKey->send('09120000000', 'test')->isRejected());
     }
 
-    public function test_farazsms_classifies_responses_strictly(): void
+    public function test_farazsms_uses_official_api_and_classifies_responses_strictly(): void
     {
-        $sender = new FarazSmsSender(['api_key' => 'key', 'sender' => '1000']);
+        $sender = new FarazSmsSender(['api_key' => 'key', 'sender' => '90008361']);
         $step = 0;
         Http::fake(function () use (&$step) {
             $step++;
 
             return match ($step) {
-                1 => Http::response(['status' => 200, 'success' => true], 200),
-                2 => Http::response(['status' => 401, 'message' => 'unauthorized'], 200),
-                3 => Http::response('', 404),
+                1 => Http::response(['status' => 'success', 'data' => ['id' => 1], 'message' => 'queued'], 201),
+                2 => Http::response(['status' => 'error', 'message' => 'insufficient balance'], 200),
+                3 => Http::response('', 401),
                 4 => Http::response('', 502),
                 5 => Http::response('<html>ok</html>', 200),
-                6 => Http::response(['message' => 'ok'], 200),
+                6 => Http::response(['data' => []], 200),
                 7 => throw new ConnectionException('timeout'),
-                8 => Http::response(['status' => 200], 200),
             };
         });
 
@@ -70,6 +69,15 @@ class SmsProviderTest extends TestCase
         $this->assertTrue($sender->send('09120000000', 'test')->isUncertain());
         $this->assertTrue($sender->send('09120000000', 'test')->isUncertain());
         $this->assertSame(7, $step);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.iranpayamak.com/ws/v1/sms/simple'
+                && $request->hasHeader('Api-Key', 'key')
+                && $request['text'] === 'test'
+                && $request['recipients'] === ['09120000000']
+                && $request['line_number'] === '90008361'
+                && $request['number_format'] === 'english';
+        });
 
         $noKey = new FarazSmsSender(['api_key' => null]);
         $this->assertTrue($noKey->send('09120000000', 'test')->isRejected());

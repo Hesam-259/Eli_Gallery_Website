@@ -349,6 +349,7 @@ class Products extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('products.view');
         $products = Product::with(['images', 'category', 'variants'])
             ->when($this->search !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', '%'.$this->search.'%')->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', '%'.$this->search.'%'))))
             ->when($this->category !== '', fn ($q) => $q->where('category_id', $this->category))

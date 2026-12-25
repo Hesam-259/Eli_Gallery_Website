@@ -23,6 +23,7 @@ class Settings extends Component
 
     public function mount(SettingsService $settings): void
     {
+        $this->authorizeAdmin('settings.view');
         foreach (SettingsService::STORE_KEYS as $key) {
             if ($key !== 'store_closed') {
                 $this->form[$key] = $settings->get($key, '');
@@ -72,6 +73,7 @@ class Settings extends Component
 
     public function render(SettingsService $settings)
     {
+        $this->authorizeAdmin('settings.view');
         $status = [
             'sms_driver' => config('eli.sms.driver'),
             'sms_ready' => ! in_array(config('eli.sms.driver'), ['log', 'array'], true) && (config('eli.sms.kavenegar.api_key') || config('eli.sms.farazsms.api_key')),

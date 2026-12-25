@@ -326,6 +326,8 @@ class Content extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('content.manage');
+
         return view('livewire.admin.content', [
             'sections' => HomepageSection::orderBy('sort_order')->get(),
             'banners' => Banner::orderBy('sort_order')->get(),

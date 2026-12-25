@@ -55,6 +55,7 @@ Route::post('/track', [TrackController::class, 'lookup'])->name('track.lookup')-
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap');
 Route::get('/media/{path}', [MediaController::class, 'show'])->where('path', '.*')->name('media.show');
 Route::get('/newsletter/unsubscribe/{token}', [NewsletterController::class, 'unsubscribe'])->where('token', '[A-Za-z0-9]+')->name('newsletter.unsubscribe');
+Route::post('/newsletter/unsubscribe/{token}', [NewsletterController::class, 'confirmUnsubscribe'])->where('token', '[A-Za-z0-9]+')->name('newsletter.unsubscribe.post');
 
 // Customer authentication (mobile OTP)
 Route::middleware('guest')->group(function () {

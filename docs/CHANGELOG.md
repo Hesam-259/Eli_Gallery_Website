@@ -1,5 +1,17 @@
 # تغییرات
 
+## نسخه ۱.۰.۴ (دسامبر ۲۰۲۶)
+
+- **Livewire/RBAC:** Persistent Middleware برای Admin/Permission، Authorization در تمام Componentهای مدیریتی، تفکیک View/Manage، محافظت از حساب‌های مدیر در بخش مشتریان، اثر فوری لغو مجوز.
+- **گزارش‌ها:** مجوز اختصاصی `reports.export`، Allowlist نوع خروجی، Streaming با `chunkById` و خنثی‌سازی CSV Injection.
+- **بازاریابی:** بررسی رضایت در لحظهٔ ارسال و وضعیت `suppressed`، پشتیبانی از Jobهای reserved، تفکیک خطای SMTP (Retry امن فقط قبل از پذیرش، `uncertain` برای خطای مبهم) و `MAIL_TIMEOUT`.
+- **خبرنامه:** GET فقط تأیید، POST برای لغو Idempotent، ذخیرهٔ توکن به‌صورت SHA-256، توکن جدا برای هر گیرنده و هدرهای List-Unsubscribe.
+- **سبد خرید:** `variant_key` غیرNULL + Unique Index، ادغام ردیف‌های تکراری، قفل ردیف سبد در تراکنش و رد اقلام تکراری در Checkout.
+- **OTP:** Rate Limit IP اتمیک مستقل، هدایت UI به مرحلهٔ کد در وضعیت uncertain و حفظ اعتبار کد.
+- **نظرات/مرجوعی/Migration:** قفل و تراکنش Aggregate امتیاز، Audit کامل مرجوعی‌ها، Preflight سفارشی‌سازی Migration حذف Loyalty.
+- **SMS:** هم‌راستایی FarazSmsSender با API رسمی ایران‌پیامک (`/ws/v1/sms/simple`).
+- **انتشار:** Migration افزایشی `2026_12_28_000600_v104_production_hardening`، به‌روزرسانی SQL Installer، بستهٔ `dist/eli-gallery-v1.0.4.zip` و Checksum.
+
 ## نسخه ۱.۰.۳ (دسامبر ۲۰۲۶)
 
 - **حذف کامل Loyalty/Referral:** حذف مدل‌ها/سرویس/Route/View/تنظیمات/گزارش‌ها/تست‌های وابسته، Migration جدید `2026_12_27_000500_remove_loyalty` برای حذف جدول‌ها و ستون‌ها و Index/FK، دستور Preflight فقط‌خواندنی، حفظ کامل سفارش‌ها/پرداخت‌ها/نظرات محصول/کوپن/کارت هدیه/انبار و مبالغ تاریخی. (موارد Loyalty در بخش تاریخچه ۱.۰.۰ صرفاً تاریخی است و در v1.0.3 وجود ندارد.)

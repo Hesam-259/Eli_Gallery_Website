@@ -9,8 +9,11 @@ use App\Models\GiftCard;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class CartService
@@ -33,16 +36,30 @@ class CartService
 
     public function cart(bool $create = true): ?Cart
     {
-        if (auth()->check()) {
-            $cart = Cart::where('user_id', auth()->id())->where('status', 'active')->first();
-            if (! $cart && $create) {
-                $cart = Cart::create(['user_id' => auth()->id(), 'session_key' => $this->sessionKey(), 'status' => 'active']);
+        $key = auth()->check() ? 'user:'.auth()->id() : 'guest:'.$this->sessionKey();
+        $resolve = function () use ($create) {
+            if (auth()->check()) {
+                $cart = Cart::where('user_id', auth()->id())->where('status', 'active')->orderBy('id')->first();
+                if (! $cart && $create) {
+                    $cart = Cart::create(['user_id' => auth()->id(), 'session_key' => $this->sessionKey(), 'status' => 'active']);
+                }
+            } else {
+                $cart = Cart::whereNull('user_id')->where('session_key', $this->sessionKey())->where('status', 'active')->orderBy('id')->first();
+                if (! $cart && $create) {
+                    $cart = Cart::create(['session_key' => $this->sessionKey(), 'status' => 'active']);
+                }
             }
-        } else {
-            $cart = Cart::whereNull('user_id')->where('session_key', $this->sessionKey())->where('status', 'active')->first();
-            if (! $cart && $create) {
-                $cart = Cart::create(['session_key' => $this->sessionKey(), 'status' => 'active']);
-            }
+
+            return $cart;
+        };
+
+        try {
+            // Serialise creation so two concurrent requests cannot create two active carts.
+            $cart = $create
+                ? Cache::lock('eli:cart-resolve:'.sha1($key), 5)->block(5, $resolve)
+                : $resolve();
+        } catch (LockTimeoutException) {
+            $cart = $resolve();
         }
         if ($cart) {
             $cart->forceFill(['last_activity_at' => now()])->saveQuietly();
@@ -63,10 +80,15 @@ class CartService
         if (! $guest) {
             return [];
         }
-        $userCart = Cart::firstOrCreate(['user_id' => $userId, 'status' => 'active'], ['session_key' => $this->sessionKey()]);
         $warnings = [];
 
-        DB::transaction(function () use ($guest, $userCart, &$warnings) {
+        DB::transaction(function () use ($guest, $userId, &$warnings) {
+            $guest = Cart::whereKey($guest->id)->lockForUpdate()->first();
+            if (! $guest) {
+                return;
+            }
+            $userCart = Cart::where('user_id', $userId)->where('status', 'active')->lockForUpdate()->first()
+                ?? Cart::create(['user_id' => $userId, 'status' => 'active', 'session_key' => $this->sessionKey()]);
             foreach ($guest->items()->with('product', 'variant')->get() as $item) {
                 $product = $item->product;
                 $variant = $item->variant;
@@ -79,7 +101,11 @@ class CartService
                     continue;
                 }
 
-                $existing = $userCart->items()->where('product_id', $product->id)->where('variant_id', $variant?->id)->first();
+                $variantKey = $variant?->id ? (string) $variant->id : '0';
+                $hasVariantKey = Schema::hasColumn('cart_items', 'variant_key');
+                $existing = $userCart->items()->where('product_id', $product->id)
+                    ->when($hasVariantKey, fn ($q) => $q->where('variant_key', $variantKey), fn ($q) => $q->where('variant_id', $variant?->id))
+                    ->first();
                 if ($existing) {
                     $max = $this->maxQuantityFor($product, $variant);
                     if ($max <= 0) {
@@ -89,11 +115,11 @@ class CartService
                     }
                     $existing->update(['quantity' => min($max, (int) $existing->quantity + $quantity)]);
                 } else {
-                    $userCart->items()->create([
+                    $userCart->items()->create(array_merge([
                         'product_id' => $product->id,
                         'variant_id' => $variant?->id,
                         'quantity' => $quantity,
-                    ]);
+                    ], $hasVariantKey ? ['variant_key' => $variantKey] : []));
                 }
             }
 
@@ -196,76 +222,108 @@ class CartService
     public function add(int $productId, ?int $variantId, int $quantity = 1): CartItem
     {
         $quantity = max(1, min(10, $quantity));
-        $product = Product::active()->find($productId);
-        if (! $product) {
-            throw ValidationException::withMessages(['cart' => 'این محصول در دسترس نیست.']);
-        }
 
-        $hasAnyVariant = $product->variants()->exists();
-        $variant = null;
-        if ($hasAnyVariant) {
-            if ($variantId) {
-                $variant = $product->variants()->where('is_active', true)->find($variantId);
+        return DB::transaction(function () use ($productId, $variantId, $quantity) {
+            // Lock the cart row first, then mutate its items. All add/update/remove
+            // operations on one cart are serialised by this row lock.
+            $cart = $this->cart();
+            $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
+
+            $product = Product::active()->lockForUpdate()->find($productId);
+            if (! $product) {
+                throw ValidationException::withMessages(['cart' => 'این محصول در دسترس نیست.']);
             }
-            if (! $variant) {
-                $hasActive = $product->variants()->where('is_active', true)->exists();
-                throw ValidationException::withMessages(['cart' => $hasActive
-                    ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
-                    : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
+
+            $hasAnyVariant = $product->variants()->exists();
+            $variant = null;
+            if ($hasAnyVariant) {
+                if ($variantId) {
+                    $variant = $product->variants()->where('is_active', true)->find($variantId);
+                }
+                if (! $variant) {
+                    $hasActive = $product->variants()->where('is_active', true)->exists();
+                    throw ValidationException::withMessages(['cart' => $hasActive
+                        ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
+                        : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
+                }
+            } elseif ($variantId) {
+                throw ValidationException::withMessages(['cart' => 'تنوع انتخاب‌شده برای این محصول معتبر نیست.']);
             }
-        } elseif ($variantId) {
-            throw ValidationException::withMessages(['cart' => 'تنوع انتخاب‌شده برای این محصول معتبر نیست.']);
-        }
 
-        $cart = $this->cart();
-        $existing = $cart->items()->where('product_id', $product->id)->where('variant_id', $variant?->id)->first();
-        $newQty = $quantity + ($existing->quantity ?? 0);
-        if ($newQty > 10) {
-            throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
-        }
-        $this->assertLinePurchasable($product, $variant, $newQty);
+            $variantKey = $variant?->id ? (string) $variant->id : '0';
+            $hasVariantKey = Schema::hasColumn('cart_items', 'variant_key');
+            $existing = $cart->items()
+                ->where('product_id', $product->id)
+                ->when($hasVariantKey, fn ($q) => $q->where('variant_key', $variantKey), fn ($q) => $q->where('variant_id', $variant?->id))
+                ->lockForUpdate()
+                ->first();
+            $newQty = $quantity + ($existing->quantity ?? 0);
+            if ($newQty > 10) {
+                throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
+            }
+            $this->assertLinePurchasable($product, $variant, $newQty);
 
-        if ($existing) {
-            $existing->update(['quantity' => $newQty]);
+            if ($existing) {
+                $existing->update(['quantity' => $newQty]);
 
-            return $existing;
-        }
+                return $existing;
+            }
 
-        return $cart->items()->create(['product_id' => $product->id, 'variant_id' => $variant?->id, 'quantity' => $quantity]);
+            return $cart->items()->create(array_merge([
+                'product_id' => $product->id, 'variant_id' => $variant?->id,
+                'quantity' => $quantity,
+            ], $hasVariantKey ? ['variant_key' => $variantKey] : []));
+        });
     }
 
     public function updateQuantity(int $itemId, int $quantity): void
     {
-        $cart = $this->cart();
-        if (! $cart) {
-            throw ValidationException::withMessages(['cart' => 'سبد خرید یافت نشد.']);
-        }
-        $item = $cart->items()->with('product', 'variant')->findOrFail($itemId);
-        if ($quantity <= 0) {
-            $item->delete();
+        DB::transaction(function () use ($itemId, $quantity) {
+            $cart = $this->cart();
+            if (! $cart) {
+                throw ValidationException::withMessages(['cart' => 'سبد خرید یافت نشد.']);
+            }
+            $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
+            $item = $cart->items()->with('product', 'variant')->lockForUpdate()->findOrFail($itemId);
+            if ($quantity <= 0) {
+                $item->delete();
 
-            return;
-        }
-        if ($quantity > 10) {
-            throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
-        }
-        $this->assertLinePurchasable($item->product, $item->variant, (int) $quantity);
-        $item->update(['quantity' => (int) $quantity]);
+                return;
+            }
+            if ($quantity > 10) {
+                throw ValidationException::withMessages(['cart' => 'حداکثر تعداد مجاز برای هر قلم ۱۰ عدد است.']);
+            }
+            $this->assertLinePurchasable($item->product, $item->variant, (int) $quantity);
+            $item->update(['quantity' => (int) $quantity]);
+        });
     }
 
     public function removeItem(int $itemId): void
     {
-        $cart = $this->cart();
-        $cart?->items()->whereKey($itemId)->delete();
+        DB::transaction(function () use ($itemId) {
+            $cart = $this->cart();
+            if (! $cart) {
+                return;
+            }
+            Cart::whereKey($cart->id)->lockForUpdate()->first();
+            $cart->items()->whereKey($itemId)->delete();
+        });
     }
 
     public function clear(?Cart $cart = null): void
     {
-        $cart = $cart ?? $this->cart(false);
-        if ($cart) {
-            $cart->items()->delete();
-            $cart->update(['coupon_code' => null, 'gift_card_code' => null, 'gift_card_amount' => 0]);
-        }
+        DB::transaction(function () use ($cart) {
+            $cart = $cart ?? $this->cart(false);
+            if (! $cart) {
+                return;
+            }
+            $locked = Cart::whereKey($cart->id)->lockForUpdate()->first();
+            if (! $locked) {
+                return;
+            }
+            $locked->items()->delete();
+            $locked->update(['coupon_code' => null, 'gift_card_code' => null, 'gift_card_amount' => 0]);
+        });
     }
 
     public function count(): int
@@ -284,6 +342,7 @@ class CartService
     public function applyCoupon(string $code): array
     {
         $cart = $this->cart();
+        $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
         $items = $cart->items()->with('product.category', 'product.variants', 'variant')->get();
         if ($items->isEmpty()) {
             return ['ok' => false, 'message' => 'سبد خرید شما خالی است.'];

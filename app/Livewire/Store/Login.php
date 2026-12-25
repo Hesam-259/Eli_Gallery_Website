@@ -34,7 +34,7 @@ class Login extends Component
         $this->step = 'otp';
         $this->devHint = (! app()->environment('production') && config('eli.otp.test_code'))
             ? 'حالت آزمایشی: کد '.config('eli.otp.test_code').' پذیرفته می‌شود.' : '';
-        $this->dispatch('toast', message: $result['message'], type: 'success');
+        $this->dispatch('toast', message: $result['message'], type: (! empty($result['uncertain'])) ? 'warning' : 'success');
     }
 
     public function verify(OtpService $otp, CartService $carts): void

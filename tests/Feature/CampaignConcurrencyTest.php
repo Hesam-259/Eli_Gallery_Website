@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessCampaignRecipients;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
+use App\Models\CustomerProfile;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Sms\SmsManager;
@@ -20,6 +21,11 @@ class CampaignConcurrencyTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        // Real SMS campaigns only target customers with explicit marketing consent.
+        CustomerProfile::updateOrCreate(
+            ['user_id' => User::where('mobile', '09120000000')->value('id')],
+            ['marketing_opt_in' => true]
+        );
     }
 
     private function customer(): User

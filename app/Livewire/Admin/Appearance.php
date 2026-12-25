@@ -19,6 +19,7 @@ class Appearance extends Component
 
     public function mount(SettingsService $settings): void
     {
+        $this->authorizeAdmin('appearance.manage');
         foreach (SettingsService::APPEARANCE_KEYS as $key) {
             if ($key !== 'announcement_active') {
                 $this->form[$key] = $settings->get($key, '');
@@ -71,6 +72,8 @@ class Appearance extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('appearance.manage');
+
         return view('livewire.admin.appearance');
     }
 }

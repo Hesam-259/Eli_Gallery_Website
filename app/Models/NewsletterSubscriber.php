@@ -6,7 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class NewsletterSubscriber extends Model
 {
-    protected $fillable = ['email', 'is_active', 'token', 'subscribed_at'];
+    protected $fillable = ['email', 'is_active', 'token', 'token_hash', 'subscribed_at'];
+
+    protected $hidden = ['token', 'token_hash'];
 
     protected function casts(): array
     {

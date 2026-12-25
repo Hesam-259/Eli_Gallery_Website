@@ -238,6 +238,11 @@ alter table `campaign_recipients` add `attempts` int unsigned not null default '
 alter table `campaign_recipients` add `claimed_at` timestamp null;
 alter table `campaign_recipients` add `claimed_by` varchar(100) null;
 alter table `campaigns` add `uncertain_count` int unsigned not null default '0';
+alter table `cart_items` add `variant_key` varchar(30) not null default '0';
+alter table `cart_items` add unique `cart_items_cart_product_variant_key_unique`(`cart_id`, `product_id`, `variant_key`);
+alter table `newsletter_subscribers` add `token_hash` varchar(64) null;
+alter table `newsletter_subscribers` add index `newsletter_subscribers_token_hash_index`(`token_hash`);
+alter table `campaigns` add `suppressed_count` int unsigned not null default '0';
 
 -- Mark migrations as already run (so /install can complete the setup after this import)
 create table `migrations` (`id` int unsigned not null auto_increment primary key, `migration` varchar(255) not null, `batch` int not null) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -249,6 +254,7 @@ insert into `migrations` (`id`, `migration`, `batch`) values (5, '2026_12_24_000
 insert into `migrations` (`id`, `migration`, `batch`) values (6, '2026_12_25_000300_final_hardening', 1);
 insert into `migrations` (`id`, `migration`, `batch`) values (7, '2026_12_26_000400_loyalty_lots_and_debt', 1);
 insert into `migrations` (`id`, `migration`, `batch`) values (8, '2026_12_27_000500_remove_loyalty', 1);
+insert into `migrations` (`id`, `migration`, `batch`) values (9, '2026_12_28_000600_v104_production_hardening', 1);
 
 SET FOREIGN_KEY_CHECKS = 1;
 

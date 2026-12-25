@@ -72,6 +72,7 @@ class Inventory extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('inventory.view');
         $threshold = (int) setting('low_stock_threshold', 3);
         $variants = ProductVariant::with('product')
             ->when($this->search !== '', fn ($q) => $q->where(fn ($w) => $w->where('sku', 'like', '%'.$this->search.'%')->orWhereHas('product', fn ($p) => $p->where('name', 'like', '%'.$this->search.'%'))))

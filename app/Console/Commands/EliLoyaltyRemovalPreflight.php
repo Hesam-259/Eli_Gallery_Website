@@ -24,8 +24,27 @@ class EliLoyaltyRemovalPreflight extends Command
             'order_columns' => [],
             'profile_columns' => [],
             'settings_keys' => [],
+            'custom_schema' => ['columns' => [], 'indexes' => [], 'triggers' => []],
             'preserved' => [],
         ];
+
+        if (Schema::hasTable('customer_profiles')) {
+            $expected = ['id', 'user_id', 'first_name', 'last_name', 'national_code', 'birth_date', 'gender', 'preferences', 'marketing_opt_in', 'created_at', 'updated_at', 'referral_code', 'referred_by'];
+            $report['custom_schema']['columns'] = array_values(array_diff(Schema::getColumnListing('customer_profiles'), $expected));
+            $allowedIndexes = ['customer_profiles_user_id_unique', 'customer_profiles_referral_code_unique', 'primary'];
+            foreach (Schema::getIndexes('customer_profiles') as $index) {
+                $name = (string) ($index['name'] ?? '');
+                if ($name !== '' && ! in_array($name, $allowedIndexes, true)) {
+                    $report['custom_schema']['indexes'][] = $name;
+                }
+            }
+            if (DB::connection()->getDriverName() === 'sqlite') {
+                $report['custom_schema']['triggers'] = array_map(
+                    fn ($t) => $t->name,
+                    DB::select("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'customer_profiles'")
+                );
+            }
+        }
 
         foreach ($tables as $table) {
             $exists = Schema::hasTable($table);
@@ -65,6 +84,9 @@ class EliLoyaltyRemovalPreflight extends Command
         $this->table(['Order column', 'Exists'], collect($report['order_columns'])->map(fn ($v, $k) => [$k, $v ? 'yes' : 'no'])->values()->all());
         $this->table(['Profile column', 'Exists'], collect($report['profile_columns'])->map(fn ($v, $k) => [$k, $v ? 'yes' : 'no'])->values()->all());
         $this->line('Loyalty/referral settings keys: '.($report['settings_keys'] === [] ? '(none)' : implode(', ', $report['settings_keys'])));
+        $this->line('Unexpected customer_profiles columns: '.($report['custom_schema']['columns'] === [] ? '(none)' : implode(', ', $report['custom_schema']['columns'])));
+        $this->line('Unexpected customer_profiles indexes: '.($report['custom_schema']['indexes'] === [] ? '(none)' : implode(', ', $report['custom_schema']['indexes'])));
+        $this->line('Custom customer_profiles triggers: '.($report['custom_schema']['triggers'] === [] ? '(none)' : implode(', ', $report['custom_schema']['triggers'])));
         $this->table(['Preserved table', 'Rows'], collect($report['preserved'])->map(fn ($v, $k) => [$k, $v])->values()->all());
         $this->warn('Take a verified database backup before running the removal migration. Dropped loyalty data cannot be restored by rollback.');
 

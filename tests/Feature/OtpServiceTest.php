@@ -141,9 +141,12 @@ class OtpServiceTest extends TestCase
         });
         config(['eli.sms.driver' => 'custom-uncertain']);
         $res = app(OtpService::class)->request('09121110006', 'login');
-        $this->assertFalse($res['ok']);
+        // Uncertain transport keeps the OTP valid and moves the user to code entry.
+        $this->assertTrue($res['ok']);
+        $this->assertTrue($res['uncertain']);
         $this->assertStringContainsString('نامشخص', $res['message']);
         $this->assertSame(1, OtpCode::where('mobile', '09121110006')->count());
+        $this->assertSame(1, OtpCode::where('mobile', '09121110006')->whereNull('used_at')->count());
     }
 
     public function test_production_ignores_test_code_and_otp_body_is_not_logged(): void

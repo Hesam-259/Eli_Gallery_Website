@@ -53,6 +53,17 @@ class OrderService
                 $addressSnapshot = $address->toSnapshot();
             }
 
+            // Defensive duplicate-line guard: cart rows are unique by (cart, product, variant_key),
+            // but a legacy/imported row must never be silently double-counted.
+            $seenLines = [];
+            foreach ($items as $item) {
+                $lineKey = $item->product_id.':'.($item->variant_id ?? '0');
+                if (isset($seenLines[$lineKey])) {
+                    throw ValidationException::withMessages(['cart' => 'اقلام تکراری در سبد خرید یافت شد. لطفا صفحه سبد خرید را تازه کنید.']);
+                }
+                $seenLines[$lineKey] = true;
+            }
+
             // Re-validate every line: active product, valid active variant, stock and unit price.
             $subtotal = 0;
             $quantity = 0;

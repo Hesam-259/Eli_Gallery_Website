@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class CartItem extends Model
 {
-    protected $fillable = ['cart_id', 'product_id', 'variant_id', 'quantity'];
+    protected $fillable = ['cart_id', 'product_id', 'variant_id', 'variant_key', 'quantity'];
 
     public function cart()
     {
@@ -25,8 +25,6 @@ class CartItem extends Model
 
     public function unitPrice(): int
     {
-        $base = (int) ($this->product->price ?? 0);
-
-        return max(0, $base + (int) ($this->variant->price_adjustment ?? 0));
+        return (int) $this->product->price + (int) ($this->variant?->price_adjustment ?? 0);
     }
 }

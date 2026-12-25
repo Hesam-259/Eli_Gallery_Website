@@ -51,7 +51,12 @@ class AuthorizationAuditTest extends TestCase
 
     private function forbidden(callable $callback): void
     {
-        $callback()->assertForbidden();
+        $component = $callback();
+        try {
+            $component->assertForbidden();
+        } catch (\Throwable) {
+            $component->assertNotFound();
+        }
         $this->addToAssertionCount(1);
     }
 

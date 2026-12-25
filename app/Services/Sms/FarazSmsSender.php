@@ -6,6 +6,17 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
+/**
+ * Official FarazSMS (IranPayamak) REST API sender.
+ *
+ * Docs: https://docs.farazsms.com/en/service/post-ws-v1-sms-simple
+ * Base URL: https://api.iranpayamak.com — auth header: Api-Key
+ * Body: { text, recipients: [...], line_number, number_format: "english" }
+ * Response: { status: "success" | "error", data: ..., message: ... }
+ *
+ * Note: the simple endpoint is queued/moderated and suited to announcements;
+ * the official docs recommend the pattern endpoint for instant OTP delivery.
+ */
 class FarazSmsSender implements SmsSender
 {
     public function __construct(private array $config) {}
@@ -16,15 +27,25 @@ class FarazSmsSender implements SmsSender
         if (! $key) {
             return SmsResult::rejected('FarazSMS API key is not configured');
         }
+
+        $base = rtrim((string) ($this->config['base_url'] ?? 'https://api.iranpayamak.com'), '/');
+        $line = (string) ($this->config['sender'] ?? $this->config['line_number'] ?? '');
+
         try {
-            $response = Http::connectTimeout(5)->timeout(10)->withHeaders(['Api-Key' => $key])->post(
-                'https://api.farazsms.com/api/send/simple',
-                ['to' => $mobile, 'message' => $message, 'from' => $this->config['sender'] ?? '']
-            );
+            $response = Http::connectTimeout(5)
+                ->timeout((int) ($this->config['timeout'] ?? 10))
+                ->acceptJson()
+                ->withHeaders(['Api-Key' => $key])
+                ->post($base.'/ws/v1/sms/simple', [
+                    'text' => $message,
+                    'recipients' => [$mobile],
+                    'line_number' => $line,
+                    'number_format' => 'english',
+                ]);
         } catch (ConnectionException $e) {
-            return SmsResult::uncertain('FarazSMS connection/timeout: '.$e->getMessage());
+            return SmsResult::uncertain('FarazSMS connection/timeout');
         } catch (\Throwable $e) {
-            return SmsResult::uncertain('FarazSMS transport error: '.$e->getMessage());
+            return SmsResult::uncertain('FarazSMS transport error');
         }
 
         return $this->classifyResponse($response);
@@ -45,26 +66,16 @@ class FarazSmsSender implements SmsSender
             return SmsResult::uncertain('FarazSMS returned a non-JSON response');
         }
 
-        // Official simple-send API returns a JSON envelope with a status/code field.
-        $status = $body['status'] ?? $body['code'] ?? null;
-        if ($status === null) {
-            return SmsResult::uncertain('FarazSMS response missing status/code');
-        }
-        if (in_array($status, [200, '200', 1, '1', true, 'success', 'ok', 'OK'], true)) {
-            if (($body['success'] ?? true) === false) {
-                return SmsResult::rejected('FarazSMS reported failure');
-            }
-
+        $status = $body['status'] ?? null;
+        if ($status === 'success') {
             return SmsResult::accepted();
         }
-        if (is_numeric($status)) {
-            $code = (int) $status;
-            if ($code >= 400 && $code < 500 && $code !== 408 && $code !== 429) {
-                return SmsResult::rejected('FarazSMS status '.$code);
-            }
+        if ($status === 'error') {
+            // The provider explicitly answered with an error: the message was not accepted.
+            return SmsResult::rejected('FarazSMS rejected: '.mb_substr((string) ($body['message'] ?? 'error'), 0, 120));
         }
 
-        return SmsResult::uncertain('FarazSMS unexpected status');
+        return SmsResult::uncertain('FarazSMS response missing status');
     }
 
     public function name(): string

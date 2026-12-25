@@ -26,7 +26,8 @@ class Customers extends Component
 
     public function select(int $id): void
     {
-        $this->selectedId = $id;
+        $this->authorizeAdmin('customers.view');
+        $this->selectedId = User::where('is_admin', false)->findOrFail($id)->id;
         $this->resetErrorBag();
     }
 
@@ -36,7 +37,7 @@ class Customers extends Component
         if (! $this->selectedId) {
             return;
         }
-        $user = User::findOrFail($this->selectedId);
+        $user = User::where('is_admin', false)->findOrFail($this->selectedId);
         if ($user->id === auth()->id()) {
             $this->dispatch('toast', message: 'نمی‌توانید حساب خودتان را غیرفعال کنید.', type: 'error');
 
@@ -53,7 +54,7 @@ class Customers extends Component
         if (! $this->selectedId) {
             return;
         }
-        $user = User::findOrFail($this->selectedId);
+        $user = User::where('is_admin', false)->findOrFail($this->selectedId);
         if ($user->id === auth()->id()) {
             $this->dispatch('toast', message: 'برای خروج از حساب خودتان از دکمه خروج استفاده کنید.', type: 'error');
 
@@ -66,10 +67,13 @@ class Customers extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('customers.view');
         $customers = User::where('is_admin', false)
             ->when($this->search !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', '%'.$this->search.'%')->orWhere('mobile', 'like', '%'.$this->search.'%')->orWhere('email', 'like', '%'.$this->search.'%')))
             ->withCount('orders')->latest()->paginate(12);
-        $selected = $this->selectedId ? User::with(['profile', 'addresses', 'orders' => fn ($q) => $q->latest()->limit(8)])->find($this->selectedId) : null;
+        $selected = $this->selectedId
+            ? User::where('is_admin', false)->with(['profile', 'addresses', 'orders' => fn ($q) => $q->latest()->limit(8)])->find($this->selectedId)
+            : null;
 
         return view('livewire.admin.customers', compact('customers', 'selected'));
     }

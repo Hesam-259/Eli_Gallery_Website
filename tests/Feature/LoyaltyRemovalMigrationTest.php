@@ -24,7 +24,8 @@ class LoyaltyRemovalMigrationTest extends TestCase
 
     private function rollbackRemoval(): void
     {
-        $this->artisan('migrate:rollback', ['--step' => 1])->assertSuccessful();
+        // v1.0.4 adds one later migration; roll back both to reach the v1.0.2 state.
+        $this->artisan('migrate:rollback', ['--step' => 2])->assertSuccessful();
         $this->assertTrue(Schema::hasTable('loyalty_accounts'));
         $this->assertTrue(Schema::hasTable('loyalty_lots'));
         $this->assertTrue(Schema::hasColumn('orders', 'loyalty_discount'));

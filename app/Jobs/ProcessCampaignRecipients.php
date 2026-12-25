@@ -4,8 +4,11 @@ namespace App\Jobs;
 
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
+use App\Models\NewsletterSubscriber;
+use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Sms\SmsManager;
+use App\Support\Persian;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -58,6 +61,7 @@ class ProcessCampaignRecipients implements ShouldQueue
         }
         $worker = $this->workerId();
         $isSync = config('queue.default') === 'sync';
+        $currentJobId = $this->job ? (int) $this->job->getJobId() : null;
 
         // Lease recovery: a worker crash leaves a recipient in processing. The
         // delivery outcome is unknown and providers have no idempotency key, so
@@ -121,9 +125,9 @@ class ProcessCampaignRecipients implements ShouldQueue
             if ($remaining && ! $isSync) {
                 // Let the database queue worker continue with the next chunk.
                 // Avoid piling duplicate jobs while one is already waiting.
-                if (! self::hasQueuedJob($campaign->id)) {
-                    Cache::lock('campaign-next-chunk:'.$campaign->id, 10)->get(function () use ($campaign) {
-                        if (! self::hasQueuedJob($campaign->id)) {
+                if (! self::hasQueuedJob($campaign->id, $currentJobId)) {
+                    Cache::lock('campaign-next-chunk:'.$campaign->id, 10)->get(function () use ($campaign, $currentJobId) {
+                        if (! self::hasQueuedJob($campaign->id, $currentJobId)) {
                             self::dispatch($campaign->id);
                         }
                     });
@@ -155,9 +159,11 @@ class ProcessCampaignRecipients implements ShouldQueue
     }
 
     /**
-     * True when a database queue job for this campaign is already waiting.
+     * True when a database queue job for this campaign is already waiting OR
+     * reserved by a worker. The currently executing job can be excluded so the
+     * worker still dispatches the next chunk after finishing its own batch.
      */
-    public static function hasQueuedJob(int $campaignId): bool
+    public static function hasQueuedJob(int $campaignId, ?int $exceptJobId = null): bool
     {
         if (config('queue.default') !== 'database') {
             return false;
@@ -168,7 +174,7 @@ class ProcessCampaignRecipients implements ShouldQueue
         }
 
         return DB::table($table)
-            ->whereNull('reserved_at')
+            ->when($exceptJobId, fn ($q) => $q->where('id', '!=', $exceptJobId))
             ->where('payload', 'like', '%campaignId%i:'.$campaignId.';%')
             ->exists();
     }
@@ -183,10 +189,82 @@ class ProcessCampaignRecipients implements ShouldQueue
         return (gethostname() ?: 'worker').':'.getmypid().':'.substr(md5((string) microtime(true)), 0, 6);
     }
 
+    /**
+     * Re-check consent from the database immediately before delivery. Consent
+     * may have been revoked after the recipient list was built.
+     */
+    private function suppressionReason(Campaign $campaign, CampaignRecipient $recipient): ?string
+    {
+        if ($campaign->channel === 'sms') {
+            $mobile = Persian::mobile($recipient->mobile);
+            if (! $mobile) {
+                return 'شماره موبایل معتبر نیست.';
+            }
+            if ($recipient->user_id) {
+                $user = User::with('profile')->find($recipient->user_id);
+                if (! $user || ! $user->is_active) {
+                    return 'حساب مشتری فعال نیست.';
+                }
+                if (! $user->profile || ! $user->profile->marketing_opt_in) {
+                    return 'رضایت بازاریابی پیش از ارسال لغو شده است.';
+                }
+            }
+
+            return null;
+        }
+
+        if ($campaign->channel === 'email') {
+            if (blank($recipient->email) || ! filter_var($recipient->email, FILTER_VALIDATE_EMAIL)) {
+                return 'ایمیل معتبر نیست.';
+            }
+            $subscriber = NewsletterSubscriber::whereRaw('LOWER(email) = ?', [mb_strtolower($recipient->email)])->first();
+            if (! $subscriber || ! $subscriber->is_active) {
+                return 'عضویت خبرنامه پیش از ارسال لغو شده است.';
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Transport failures that happen before the server accepts the message
+     * (connect/DNS/auth) are safe to retry. Anything ambiguous after DATA
+     * (timeouts, broken pipe, unexpected response) must not be resent blindly.
+     */
+    private function isPreAcceptTransportFailure(\Throwable $e): bool
+    {
+        $message = $e->getMessage();
+        foreach (['Connection could not be established', 'Connection refused', 'Failed to authenticate', 'Could not connect', 'No route to host', 'getaddrinfo', 'php_network_getaddresses', 'Unknown host'] as $needle) {
+            if (stripos($message, $needle) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function deliver(Campaign $campaign, CampaignRecipient $recipient, SmsManager $sms, string $worker): void
     {
         $status = 'failed';
         $error = null;
+
+        $suppressed = $this->suppressionReason($campaign, $recipient);
+        if ($suppressed !== null) {
+            $status = 'suppressed';
+            $error = mb_substr($suppressed, 0, 250);
+            CampaignRecipient::whereKey($recipient->id)->where('status', 'processing')
+                ->where('claimed_by', $worker)
+                ->update([
+                    'status' => $status,
+                    'error' => $error,
+                    'sent_at' => null,
+                    'updated_at' => now(),
+                ]);
+
+            return;
+        }
 
         if ($campaign->channel === 'in_app') {
             if (! $recipient->user_id) {
@@ -236,14 +314,26 @@ class ProcessCampaignRecipients implements ShouldQueue
                 if ($unsubscribe) {
                     $body .= "\n\n---\nلغو عضویت از خبرنامه: ".$unsubscribe;
                 }
-                Mail::raw($body, function ($message) use ($recipient, $campaign, $unsubscribe) {
-                    $message->to($recipient->email)->subject($campaign->subject ?: $campaign->name);
-                    if ($unsubscribe) {
-                        $message->getHeaders()->addTextHeader('List-Unsubscribe', '<'.$unsubscribe.'>');
+                try {
+                    Mail::raw($body, function ($message) use ($recipient, $campaign, $unsubscribe) {
+                        $message->to($recipient->email)->subject($campaign->subject ?: $campaign->name);
+                        if ($unsubscribe) {
+                            $message->getHeaders()->addTextHeader('List-Unsubscribe', '<'.$unsubscribe.'>');
+                            $message->getHeaders()->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
+                        }
+                    });
+                    // Accepted by the configured transport; final inbox delivery is not guaranteed.
+                    $status = 'accepted';
+                } catch (TransportExceptionInterface $e) {
+                    if ($this->isPreAcceptTransportFailure($e)) {
+                        // Definite pre-send failure: nothing was accepted by the server.
+                        throw $e;
                     }
-                });
-                // Accepted by the configured transport; final inbox delivery is not guaranteed.
-                $status = 'accepted';
+                    // SMTP/Socket timeout or broken connection after DATA: the server
+                    // may have accepted the message. Never resend automatically.
+                    $status = 'uncertain';
+                    $error = 'نتیجه ارسال ایمیل نامشخص است و برای جلوگیری از ارسال تکراری دوباره ارسال نشد.';
+                }
             }
         }
 
@@ -262,7 +352,7 @@ class ProcessCampaignRecipients implements ShouldQueue
     private function refreshCounts(Campaign $campaign): void
     {
         $counts = CampaignRecipient::where('campaign_id', $campaign->id)
-            ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END) as uncertain")
+            ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END) as uncertain, SUM(CASE WHEN status = 'suppressed' THEN 1 ELSE 0 END) as suppressed")
             ->first();
         $campaign->update([
             'recipients_count' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
@@ -270,6 +360,7 @@ class ProcessCampaignRecipients implements ShouldQueue
             'logged_count' => (int) ($counts->logged ?? 0),
             'failed_count' => (int) ($counts->failed ?? 0),
             'uncertain_count' => (int) ($counts->uncertain ?? 0),
+            'suppressed_count' => (int) ($counts->suppressed ?? 0),
         ]);
     }
 
@@ -310,18 +401,19 @@ class ProcessCampaignRecipients implements ShouldQueue
             }
 
             $counts = CampaignRecipient::where('campaign_id', $fresh->id)
-                ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END) as uncertain, COUNT(*) as total")
+                ->selectRaw("SUM(CASE WHEN status IN ('sent','accepted') THEN 1 ELSE 0 END) as delivered, SUM(CASE WHEN status = 'logged' THEN 1 ELSE 0 END) as logged, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END) as uncertain, SUM(CASE WHEN status = 'suppressed' THEN 1 ELSE 0 END) as suppressed, COUNT(*) as total")
                 ->first();
             $delivered = (int) ($counts->delivered ?? 0);
             $logged = (int) ($counts->logged ?? 0);
             $failed = (int) ($counts->failed ?? 0);
             $uncertain = (int) ($counts->uncertain ?? 0);
+            $suppressed = (int) ($counts->suppressed ?? 0);
             $total = (int) ($counts->total ?? 0);
 
             $status = match (true) {
                 $total === 0 => 'failed',
-                $delivered > 0 && ($failed + $uncertain + $logged) === 0 => 'sent',
-                $delivered === 0 && $logged > 0 && ($failed + $uncertain) === 0 => 'logged',
+                $delivered > 0 && ($failed + $uncertain + $logged + $suppressed) === 0 => 'sent',
+                $delivered === 0 && $logged > 0 && ($failed + $uncertain + $suppressed) === 0 => 'logged',
                 $delivered > 0 || $logged > 0 => 'partial',
                 default => 'failed',
             };
@@ -332,6 +424,7 @@ class ProcessCampaignRecipients implements ShouldQueue
                 'logged_count' => $logged,
                 'failed_count' => $failed,
                 'uncertain_count' => $uncertain,
+                'suppressed_count' => $suppressed,
                 'status' => $status,
                 'sent_at' => now(),
             ]);

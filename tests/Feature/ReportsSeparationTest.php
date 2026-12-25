@@ -89,7 +89,8 @@ class ReportsSeparationTest extends TestCase
         $from = now()->subDays(2)->toDateString();
         $to = now()->addDay()->toDateString();
 
-        Livewire::test(Reports::class, ['from' => $from, 'to' => $to])
+        $admin = User::where('email', 'admin@eli.test')->firstOrFail();
+        Livewire::actingAs($admin)->test(Reports::class, ['from' => $from, 'to' => $to])
             ->assertViewHas('summary', fn ($s) => $s['orders'] === 6
                 && $s['real_orders'] === 4
                 && $s['test_orders'] === 2
@@ -123,6 +124,7 @@ class ReportsSeparationTest extends TestCase
         $from = now()->subDays(2)->toDateString();
         $to = now()->addDay()->toDateString();
 
+        $this->actingAs(User::where('email', 'admin@eli.test')->firstOrFail());
         $component = new Reports;
         $component->from = $from;
         $component->to = $to;

@@ -40,6 +40,7 @@ class Orders extends Component
 
     public function viewOrder(int $id): void
     {
+        $this->authorizeAdmin('orders.view');
         $this->show = $id;
         $this->resetErrorBag();
         $order = Order::findOrFail($id);
@@ -59,6 +60,9 @@ class Orders extends Component
     {
         $this->authorizeAdmin('orders.manage');
         $this->resetErrorBag();
+        if (! $this->show) {
+            return;
+        }
         $data = $this->validate(['internalNote' => ['required', 'string', 'min:2', 'max:500']], ['internalNote.required' => 'متن یادداشت داخلی را وارد کنید.']);
         $order = Order::findOrFail($this->show);
         $orders->addInternalEvent($order, $data['internalNote'], auth()->id());
@@ -71,6 +75,9 @@ class Orders extends Component
     {
         $this->authorizeAdmin('orders.manage');
         $this->resetErrorBag();
+        if (! $this->show) {
+            return;
+        }
         $order = Order::findOrFail($this->show);
         $this->validate(['newStatus' => ['required', 'string']], ['newStatus.required' => 'وضعیت جدید را انتخاب کنید.']);
         try {
@@ -133,6 +140,7 @@ class Orders extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('orders.view');
         $orders = Order::with(['user', 'items'])
             ->when($this->search !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('order_number', 'like', '%'.$this->search.'%')

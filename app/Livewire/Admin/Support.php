@@ -36,11 +36,15 @@ class Support extends Component
 
     public function select(int $id): void
     {
-        $this->authorizeAdmin('support.manage');
+        // Reading a conversation only needs support.view. Marking it read is a
+        // mutation and happens only when the user also has support.manage.
+        $this->authorizeAdmin('support.view');
         $conversation = SupportConversation::findOrFail($id);
         $this->selectedId = $conversation->id;
         $this->resetErrorBag();
-        SupportMessage::where('conversation_id', $conversation->id)->where('sender_type', 'customer')->where('is_read', false)->update(['is_read' => true]);
+        if (auth()->user()->hasPermission('support.manage')) {
+            SupportMessage::where('conversation_id', $conversation->id)->where('sender_type', 'customer')->where('is_read', false)->update(['is_read' => true]);
+        }
     }
 
     public function assignToMe(): void
@@ -125,6 +129,7 @@ class Support extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('support.view');
         $conversations = SupportConversation::with('user')
             ->withCount(['messages as unread_count' => fn ($q) => $q->where('sender_type', 'customer')->where('is_read', false)->where('is_internal_note', false)])
             ->when($this->status !== '' && $this->status !== 'all', fn ($q) => $q->where('status', $this->status))

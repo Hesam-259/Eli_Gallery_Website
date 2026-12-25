@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\AdminAuditLog;
 use App\Models\Order;
 use App\Models\Product;
@@ -18,8 +19,11 @@ use Livewire\Component;
 #[Title('داشبورد')]
 class Dashboard extends Component
 {
+    use AuthorizesAdmin;
+
     public function render()
     {
+        $this->authorizeAdmin('dashboard.view');
         $now = now();
         $monthStart = $now->copy()->startOfMonth();
         $orders = Order::query();

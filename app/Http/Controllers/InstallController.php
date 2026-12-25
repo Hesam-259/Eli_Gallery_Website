@@ -177,7 +177,7 @@ class InstallController extends Controller
             $lockPath = $this->lockPath();
             $lockPayload = (string) json_encode([
                 'installed_at' => now()->toIso8601String(),
-                'version' => config('app.version', '1.0.3'),
+                'version' => config('app.version', '1.0.4'),
             ]);
             $tmpPath = $lockPath.'.tmp.'.bin2hex(random_bytes(6));
             $written = @file_put_contents($tmpPath, $lockPayload, LOCK_EX);

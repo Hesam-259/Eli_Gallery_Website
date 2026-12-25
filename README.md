@@ -5,14 +5,15 @@
 
 > **هشدار مهم درباره پرداخت:** در این نسخه فقط **درگاه پرداخت آزمایشی (شبیه‌سازی‌شده)** وجود دارد. هیچ تراکنش واقعی انجام نمی‌شود، همه سفارش‌ها با برچسب «آزمایشی» ثبت می‌شوند و در «درآمد واقعی» گزارش‌ها محاسبه نمی‌شوند. برای فعال‌سازی پرداخت واقعی باید یک آداپتور درگاه جدید نوشته شود.
 
-> **پرداخت واقعی و پیامک واقعی در نسخه ۱.۰.۳ فعال نیستند.** ارسال واقعی پیامک نیازمند تنظیم کلید سرویس‌دهنده است و درگاه پرداخت فقط شبیه‌سازی است.
+> **پرداخت واقعی و پیامک واقعی در نسخه ۱.۰.۴ فعال نیستند.** ارسال واقعی پیامک نیازمند تنظیم کلید سرویس‌دهنده است و درگاه پرداخت فقط شبیه‌سازی است.
 
-## دانلود نسخه تولید (۱.۰.۳)
+## دانلود نسخه تولید (۱.۰.۴)
 
-- **بسته انتشار v1.0.3 (برای استقرار روی هاست اشتراکی):** [dist/eli-gallery-v1.0.3.zip](dist/eli-gallery-v1.0.3.zip)
-- **چک‌سام SHA-256 بسته:** [dist/eli-gallery-v1.0.3.zip.sha256](dist/eli-gallery-v1.0.3.zip.sha256)
-- **گزارش نهایی QA v1.0.3:** [FINAL_QA_REPORT_v1.0.3.md](FINAL_QA_REPORT_v1.0.3.md)
-- **یادداشت انتشار v1.0.3:** [RELEASE_NOTES_v1.0.3.md](RELEASE_NOTES_v1.0.3.md)
+- **بسته انتشار v1.0.4 (برای استقرار روی هاست اشتراکی):** [dist/eli-gallery-v1.0.4.zip](dist/eli-gallery-v1.0.4.zip)
+- **چک‌سام SHA-256 بسته:** [dist/eli-gallery-v1.0.4.zip.sha256](dist/eli-gallery-v1.0.4.zip.sha256)
+- **یادداشت انتشار v1.0.4:** [RELEASE_NOTES_v1.0.4.md](RELEASE_NOTES_v1.0.4.md)
+- **گزارش نهایی QA v1.0.4:** [FINAL_QA_REPORT_v1.0.4.md](FINAL_QA_REPORT_v1.0.4.md)
+- **بسته‌های قبلی (حفظ‌شده):** [v1.0.3](dist/eli-gallery-v1.0.3.zip) و [v1.0.2](dist/eli-gallery-v1.0.2.zip)
 - **گزارش تاریخی v1.0.2:** [FINAL_QA_REPORT.md](FINAL_QA_REPORT.md)
 - **سیاست دارایی محلی و ایران:** بخش Self-hosted Assets and Iran Connectivity Resilience در [HOSTING_REQUIREMENTS.md](HOSTING_REQUIREMENTS.md)
 - **گزارش رفع باگ‌ها:** [BUG_FIX_REPORT.md](BUG_FIX_REPORT.md)
@@ -24,14 +25,14 @@
 برای بررسی سالم بودن بسته پس از دانلود:
 
 ```bash
-sha256sum eli-gallery-v1.0.3.zip
-# خروجی باید برابر با مقدار داخل فایل eli-gallery-v1.0.3.zip.sha256 باشد
+sha256sum eli-gallery-v1.0.4.zip
+# خروجی باید برابر با مقدار داخل فایل eli-gallery-v1.0.4.zip.sha256 باشد
 ```
 
 یا اگر فایل `.sha256` را کنار ZIP دانلود کردید:
 
 ```bash
-sha256sum -c eli-gallery-v1.0.3.zip.sha256
+sha256sum -c eli-gallery-v1.0.4.zip.sha256
 ```
 
 ## لینک‌های مهم

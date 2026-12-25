@@ -29,6 +29,9 @@ return Application::configure(basePath: dirname(__DIR__))
         }
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('admin*') ? route('admin.login') : route('login'));
         $middleware->redirectUsersTo(fn () => auth()->user()?->isAdmin() ? route('admin.dashboard') : route('account.dashboard'));
+        // Unsubscribe POST uses an unguessable capability token in the URL.
+        // Mail clients cannot send a CSRF token for List-Unsubscribe-Post one-click.
+        $middleware->validateCsrfTokens(except: ['newsletter/unsubscribe/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

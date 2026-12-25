@@ -197,6 +197,7 @@ class Categories extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('categories.manage');
         $categories = Category::with('parent')->withCount('products')->orderBy('sort_order')->get();
         $brands = Brand::withCount('products')->orderBy('name')->get();
         $collections = Collection::withCount('products')->orderBy('sort_order')->get();

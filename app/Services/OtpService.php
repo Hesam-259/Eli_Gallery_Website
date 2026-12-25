@@ -65,7 +65,22 @@ class OtpService
         if (RateLimiter::tooManyAttempts($mobileKey, (int) $cfg['max_per_mobile_per_hour'], 3600)) {
             return ['ok' => false, 'message' => 'تعداد درخواست‌های این شماره زیاد است. لطفا بعدا تلاش کنید.', 'expires_at' => null];
         }
-        if (RateLimiter::tooManyAttempts($ipKey, (int) $cfg['max_per_ip_per_hour'], 3600)) {
+
+        // The IP quota is shared by every mobile number, so it needs its own
+        // atomic check-and-hit lock independent of the per-mobile lock.
+        try {
+            $ipAllowed = Cache::lock('otp-ip-lock:'.sha1($ipKey), 5)->block(3, function () use ($ipKey, $cfg) {
+                if (RateLimiter::tooManyAttempts($ipKey, (int) $cfg['max_per_ip_per_hour'], 3600)) {
+                    return false;
+                }
+                RateLimiter::hit($ipKey, 3600);
+
+                return true;
+            });
+        } catch (LockTimeoutException) {
+            $ipAllowed = false;
+        }
+        if (! $ipAllowed) {
             return ['ok' => false, 'message' => 'تعداد درخواست‌ها از این شبکه زیاد است. لطفا بعدا تلاش کنید.', 'expires_at' => null];
         }
 
@@ -98,7 +113,6 @@ class OtpService
         }
 
         RateLimiter::hit($mobileKey, 3600);
-        RateLimiter::hit($ipKey, 3600);
 
         $message = 'کد ورود شما به الی گالری: '.$code.' (معتبر برای '.ceil($cfg['ttl_seconds'] / 60).' دقیقه)';
         try {
@@ -108,7 +122,15 @@ class OtpService
         }
 
         if ($result->isUncertain()) {
-            return ['ok' => false, 'message' => 'وضعیت ارسال پیامک نامشخص است. لطفا چند لحظه بعد دوباره تلاش کنید.', 'expires_at' => null];
+            // The provider may have accepted the message. Keep the OTP valid and
+            // move the user to the code-entry step instead of generating a new
+            // code or retrying automatically.
+            return [
+                'ok' => true,
+                'uncertain' => true,
+                'message' => 'وضعیت ارسال پیامک نامشخص است. اگر پیامک را دریافت کردید کد را وارد کنید؛ در غیر این صورت چند لحظه بعد دوباره تلاش کنید.',
+                'expires_at' => $record->expires_at->toIso8601String(),
+            ];
         }
         if (! $result->isAccepted()) {
             $record->update(['used_at' => now()]);
@@ -118,6 +140,7 @@ class OtpService
 
         return [
             'ok' => true,
+            'uncertain' => false,
             'message' => 'کد تایید به شماره '.Persian::maskMobile($normalized).' ارسال شد.',
             'expires_at' => $record->expires_at->toIso8601String(),
         ];

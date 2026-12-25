@@ -64,6 +64,7 @@ class SecurityHardeningTest extends TestCase
 
     public function test_csv_export_neutralizes_formula_injection(): void
     {
+        $this->actingAs(User::where('email', 'admin@eli.test')->firstOrFail());
         User::create(['mobile' => '09120000123', 'name' => '=HYPERLINK("http://evil.example")', 'email' => 'x@eli.test', 'is_active' => true]);
         User::create(['mobile' => '09120000124', 'name' => '+SUM(1,1)', 'email' => 'y@eli.test', 'is_active' => true]);
         User::create(['mobile' => '09120000125', 'name' => 'مشتری فارسی', 'email' => 'fa@eli.test', 'is_active' => true]);
@@ -115,12 +116,20 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($customer)->get(route('account.support.attachment', $bad))->assertNotFound();
     }
 
-    public function test_newsletter_unsubscribe_token_disables_subscription(): void
+    public function test_newsletter_get_never_unsubscribes_and_post_is_idempotent(): void
     {
         $sub = NewsletterSubscriber::create(['email' => 'sub@eli.test', 'token' => 'ABCDEF123456', 'is_active' => true, 'subscribed_at' => now()]);
         $this->get('/newsletter/unsubscribe/BADTOKEN')->assertOk()->assertSee('معتبر نیست');
         $this->assertTrue((bool) $sub->fresh()->is_active);
-        $this->get('/newsletter/unsubscribe/ABCDEF123456')->assertOk()->assertSee('لغو شد');
+
+        // GET is the confirmation page only (mail scanners must not unsubscribe).
+        $this->get('/newsletter/unsubscribe/ABCDEF123456')->assertOk()->assertSee('تایید و لغو عضویت');
+        $this->assertTrue((bool) $sub->fresh()->is_active);
+
+        // POST performs the unsubscribe and stays idempotent on repeat.
+        $this->post(route('newsletter.unsubscribe.post', ['token' => 'ABCDEF123456']))->assertOk()->assertSee('لغو شد');
+        $this->assertFalse((bool) $sub->fresh()->is_active);
+        $this->post(route('newsletter.unsubscribe.post', ['token' => 'ABCDEF123456']))->assertOk()->assertSee('لغو شد');
         $this->assertFalse((bool) $sub->fresh()->is_active);
     }
 

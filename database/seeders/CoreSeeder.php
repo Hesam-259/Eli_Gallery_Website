@@ -31,6 +31,7 @@ class CoreSeeder extends Seeder
         ['appearance.manage', 'مدیریت ظاهر سایت', 'content'],
         ['staff.manage', 'مدیریت مدیران و نقش‌ها', 'system'],
         ['reports.view', 'مشاهده گزارش‌ها', 'system'],
+        ['reports.export', 'خروجی گرفتن از گزارش‌ها', 'system'],
         ['logs.view', 'مشاهده گزارش رویدادها', 'system'],
         ['settings.view', 'مشاهده تنظیمات', 'system'],
         ['settings.manage', 'تغییر تنظیمات', 'system'],
@@ -38,7 +39,7 @@ class CoreSeeder extends Seeder
 
     public const ROLES = [
         'super-admin' => ['مدیر ارشد', 'دسترسی کامل به همه بخش‌ها', '*'],
-        'store-admin' => ['مدیر فروشگاه', 'مدیریت عملیات روزمره فروشگاه', ['dashboard.view', 'products.view', 'products.manage', 'categories.manage', 'inventory.view', 'inventory.manage', 'orders.view', 'orders.manage', 'customers.view', 'customers.manage', 'marketing.view', 'marketing.manage', 'support.view', 'support.manage', 'reviews.manage', 'content.manage', 'appearance.manage', 'reports.view', 'logs.view', 'settings.view', 'settings.manage']],
+        'store-admin' => ['مدیر فروشگاه', 'مدیریت عملیات روزمره فروشگاه', ['dashboard.view', 'products.view', 'products.manage', 'categories.manage', 'inventory.view', 'inventory.manage', 'orders.view', 'orders.manage', 'customers.view', 'customers.manage', 'marketing.view', 'marketing.manage', 'support.view', 'support.manage', 'reviews.manage', 'content.manage', 'appearance.manage', 'reports.view', 'reports.export', 'logs.view', 'settings.view', 'settings.manage']],
         'product-manager' => ['مدیر محصولات', 'مدیریت محصولات، دسته‌بندی‌ها و موجودی', ['dashboard.view', 'products.view', 'products.manage', 'categories.manage', 'inventory.view', 'inventory.manage', 'reports.view']],
         'inventory-manager' => ['مدیر انبار', 'مدیریت موجودی و کالاها', ['dashboard.view', 'products.view', 'inventory.view', 'inventory.manage', 'reports.view']],
         'order-manager' => ['مدیر سفارش‌ها', 'مدیریت سفارش‌ها و ارسال', ['dashboard.view', 'orders.view', 'orders.manage', 'customers.view', 'products.view', 'reports.view']],

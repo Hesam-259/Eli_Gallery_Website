@@ -42,7 +42,8 @@ class Marketing extends Component
 
     public function setTab(string $tab): void
     {
-        $this->authorizeAdmin('marketing.manage');
+        // Switching tabs is a read operation; mutations still require marketing.manage.
+        $this->authorizeAdmin('marketing.view');
         $this->tab = $tab;
         $this->showForm = false;
         $this->editingId = null;
@@ -301,7 +302,7 @@ class Marketing extends Component
             if (empty($recipients)) {
                 $locked->update([
                     'status' => 'failed', 'recipients_count' => 0, 'sent_count' => 0,
-                    'logged_count' => 0, 'failed_count' => 0, 'uncertain_count' => 0, 'sent_at' => now(),
+                    'logged_count' => 0, 'failed_count' => 0, 'uncertain_count' => 0, 'suppressed_count' => 0, 'sent_at' => now(),
                 ]);
                 $noRecipients = true;
 
@@ -316,7 +317,8 @@ class Marketing extends Component
                         'name' => $r['name'] ?? null,
                         'mobile' => $r['mobile'] ?? null,
                         'email' => $r['email'] ?? null,
-                        'unsubscribe_token' => $r['token'] ?? null,
+                        // Each recipient gets its own high-entropy unsubscribe token.
+                        'unsubscribe_token' => ($r['token'] ?? null) ?: Str::random(48),
                         'channel' => $locked->channel,
                         'status' => 'pending',
                     ]
@@ -334,9 +336,7 @@ class Marketing extends Component
                 'recipients_count' => CampaignRecipient::where('campaign_id', $locked->id)->count(),
                 'sent_count' => 0,
                 'failed_count' => 0,
-                'logged_count' => 0,
-                'uncertain_count' => 0,
-                'sent_at' => null,
+                'logged_count' => 0, 'uncertain_count' => 0, 'suppressed_count' => 0, 'sent_at' => null,
             ]);
         });
 
@@ -358,6 +358,7 @@ class Marketing extends Component
             'status' => $fresh->status, 'recipients' => $fresh->recipients_count,
             'sent' => $fresh->sent_count, 'logged' => $fresh->logged_count,
             'failed' => $fresh->failed_count, 'uncertain' => $fresh->uncertain_count,
+            'suppressed' => $fresh->suppressed_count,
         ]);
         $note = '';
         if ($fresh->logged_count > 0) {
@@ -399,7 +400,7 @@ class Marketing extends Component
             return $query->get()->map(fn ($s) => [
                 'key' => 'email:'.mb_strtolower($s->email),
                 'user_id' => null, 'name' => null, 'mobile' => null,
-                'email' => $s->email, 'token' => $s->token,
+                'email' => $s->email, 'token' => null,
             ])->unique('key')->values()->all();
         }
 
@@ -449,6 +450,8 @@ class Marketing extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('marketing.view');
+
         return view('livewire.admin.marketing', [
             'coupons' => Coupon::with('category', 'product')->latest()->get(),
             'giftCards' => GiftCard::latest()->limit(50)->get(),

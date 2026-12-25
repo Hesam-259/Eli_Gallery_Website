@@ -135,6 +135,7 @@ class Staff extends Component
 
     public function render()
     {
+        $this->authorizeAdmin('staff.manage');
         $admins = User::where('is_admin', true)->with('role')->orderBy('id')->get();
         $roles = Role::withCount(['permissions', 'users'])->orderBy('id')->get();
         $permissions = Permission::orderBy('group')->orderBy('id')->get()->groupBy('group');

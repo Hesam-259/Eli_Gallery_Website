@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessCampaignRecipients;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
+use App\Models\CustomerProfile;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Sms\SmsManager;
@@ -24,6 +25,10 @@ class CampaignQueueTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        CustomerProfile::updateOrCreate(
+            ['user_id' => User::where('mobile', '09120000000')->value('id')],
+            ['marketing_opt_in' => true]
+        );
         config(['queue.default' => 'database', 'cache.default' => 'array']);
         DB::table('jobs')->delete();
     }
