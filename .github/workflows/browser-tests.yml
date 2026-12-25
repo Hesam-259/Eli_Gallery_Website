@@ -47,7 +47,17 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright tests
-        run: npx playwright test
+        run: |
+          set -o pipefail
+          npx playwright test 2>&1 | tee /tmp/playwright-output.txt
+          status=$?
+          {
+            echo '### Playwright output (tail)'
+            echo '```'
+            tail -n 150 /tmp/playwright-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
 
       - name: Upload Playwright report and traces
         if: always()
