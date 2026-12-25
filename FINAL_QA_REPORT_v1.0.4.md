@@ -4,12 +4,12 @@
 
 ## A. وضعیت GitHub (واقعی در زمان گزارش)
 
-- Base SHA (`main`): `01237e8c2ab3af35302e544c7dcb60ede163e384` (main هنوز v1.0.3 است)
-- Branch: `fix/v1.0.4-production-hardening-635d`
-- PR: https://github.com/Hesam-259/Eli_Gallery_Website/pull/4 (Open و Merge نشده)
-- آخرین Commit شاخه در PR قابل مشاهده است (Commit این دور اصلاحات نیز روی همین Branch Push شده است).
-- Merge / Tag / Release: ابزار این محیط اجازهٔ Merge PR، Push Tag یا ساخت GitHub Release را نمی‌دهد (فقط Push Branch و باز کردن PR). Tag/Release واقعی روی GitHub ساخته نشده و به‌صورت موفق اعلام نمی‌شود.
-- CI قبلی روی Commit `6c3fcb9` سبز بود؛ CI Commit جدید باید پس از Push در PR بررسی شود. MySQL/Playwright در این محیط Local اجرا نشدند.
+- Base SHA (`main` در شروع کار): `01237e8c2ab3af35302e544c7dcb60ede163e384` (v1.0.3)
+- Branch محلی: `fix/v1.0.4-production-hardening-635d`
+- PR: https://github.com/Hesam-259/Eli_Gallery_Website/pull/4 — ابزار Push این محیط مستقیماً روی `main` Push کرد (`c1e7cd7`، `ecd193b`، `a8115c7`، `b910e0c`)، بنابراین GitHub این PR را در Merge Commit `6c3fcb9` به‌صورت خودکار `closed` و `merged=True` نشان می‌دهد. آخرین Commit کد روی `main`: `b910e0c`.
+- Tag / GitHub Release: ابزار این محیط امکان Push Tag یا ساخت Release را ندارد. Tag `v1.0.4` و Release ساخته نشدند و موفق اعلام نمی‌شوند.
+- CI نهایی روی Commit کد `b910e0c`: هر چهار Check موفق‌اند — SQLite PHPUnit، MySQL 8 + Concurrency + Upgrade، Playwright Chromium، و Static/Audit/CDN Guard (Workflowهای `51786815527` و `51786815297`).
+- دو خطای CI در همین دور پیدا و رفع شد: (۱) اسکیمای تولیدشدهٔ MySQL یک Unique Index تکراری داشت و `carts_active_key_unique` را نداشت؛ (۲) Honeypot خبرنامه با `left:-10000px` در RTL سرریز افقی ۱۰۰۰۰ پیکسلی ایجاد می‌کرد و تست Playwright را می‌شکست. هر دو اصلاح و با CI سبز تأیید شدند. MySQL و Playwright هنوز در محیط Local اجرا نشده‌اند (فقط در GitHub Actions).
 
 ## B. مشکلات پیدا‌شده و اصلاح‌شده در این دور
 
@@ -36,6 +36,8 @@
 | محدودیت تصویر فقط ضلع ۸۰۰۰ بود و Pixel Count کنترل نمی‌شد | متوسط | `MediaService` | نبود سقف Pixel | حداکثر ضلع ۶۰۰۰ و ۲۵ میلیون پیکسل پیش از Decode | `test_image_pixel_limit_is_enforced_before_decode` |
 | نتیجهٔ `Storage::put` برای PDF بررسی نمی‌شد | بالا | `MediaService` | نادیده‌گرفتن نتیجه | استثنا و عدم بازگشت Path جعلی در صورت شکست | `test_pdf_attachment_storage_failure...` |
 | ادعای نادرست گزارش قبلی دربارهٔ CSP (`unsafe-eval` وجود ندارد) | متوسط | `FINAL_QA_REPORT_v1.0.4.md`، `SecurityHeaders` | گزارش با کد هم‌خوان نبود | گزارش با مقدار واقعی هدر اصلاح شد؛ `script-src` شامل `'unsafe-eval'` (نیاز Alpine استاندارد Livewire) و `style-src` شامل `'unsafe-inline'` است | `SecurityHardeningTest` هدرها را بررسی می‌کند |
+| اسکیمای MySQL تولیدشده Unique Index خبرنامه را تکراری می‌ساخت و `carts_active_key_unique` را نداشت | بالا | `scripts/gen_mysql_schema.php`، `database/install/eli_schema.sql`، Migration `000600` | Pretend Mode ایندکس‌های موجود را نمی‌دید و ساخت ایندکس سبد داخل `Schema::hasTable` بود | حذف Guard و حذف تکراری‌ها در Generator؛ بازتولید SQL | CI Job «Import generated SQL schema into an empty database» سبز شد |
+| Honeypot خبرنامه در صفحات RTL سرریز افقی ۱۰۰۰۰ پیکسلی ایجاد می‌کرد | متوسط | `resources/views/livewire/store/newsletter-form.blade.php` | `left:-10000px` در جهت RTL `scrollWidth` را افزایش می‌داد | مخفی‌سازی در محل با عنصر ۱ پیکسلی Clip شده و شفاف | تست‌های PHPUnit خبرنامه + CI Playwright (بررسی Overflow) سبز شد |
 
 ## C. مشکلات باقی‌مانده / ریسک‌های پذیرفته‌شده
 
@@ -43,8 +45,8 @@
 - **Exactly-once ارسال:** Providerها Idempotency Key ندارند؛ وضعیت `uncertain` ثبت می‌شود و ارسال خودکار مجدد انجام نمی‌شود، اما تحویل دقیقاً یک‌بار قابل تضمین نیست.
 - **MariaDB:** فقط MySQL 8 در CI تست می‌شود؛ MariaDB واقعی تست نشده است (سازگاری DDL بر اساس استاندارد MySQL/MariaDB 10.4+ نوشته شده).
 - **هاست اشتراکی واقعی، Cron/flock واقعی، SMTP واقعی، پیامک واقعی، درگاه واقعی، Firefox و Safari:** در این محیط تست نشده‌اند.
-- **MySQL و Playwright محلی:** در این محیط سرویس MySQL و مرورگر Playwright نصب نبود؛ این تست‌ها فقط در GitHub Actions اجرا می‌شوند.
-- **Merge PR #4، Tag `v1.0.4` و GitHub Release:** نیازمند دسترسی نوشتن GitHub خارج از ابزارهای این محیط است؛ انجام نشده و نباید موفق اعلام شود.
+- **MySQL و Playwright محلی:** در این محیط سرویس MySQL نصب نبود و Chromium محلی به‌دلیل نبود کتابخانه‌های سیستمی اجرا نشد؛ این تست‌ها در GitHub Actions اجرا و سبز شدند.
+- **Tag `v1.0.4` و GitHub Release:** نیازمند دسترسی نوشتن GitHub خارج از ابزارهای این محیط است؛ ساخته نشدند و نباید موفق اعلام شوند. PR #4 نیز به‌دلیل Push مستقیم روی `main` توسط GitHub با Merge Commit `6c3fcb9` بسته/ادغام شده است.
 
 ## D. نتایج تست‌ها (اجرای واقعی محلی)
 
@@ -55,8 +57,8 @@
 - CDN Asset Guard: **PASS** (۶۵ فایل، ۰ منبع خارجی)
 - Composer audit: **0 آسیب‌پذیری**؛ NPM audit (`--omit=dev`): **0 آسیب‌پذیری**
 - Build (`npm run build`): در این دور تغییری در Assetها نبود؛ خروجی `public/build` موجود در ZIP استفاده شده است.
-- MySQL PHPUnit/Concurrency: محلی اجرا نشد (MySQL نصب نبود)؛ در CI اجرا می‌شود.
-- Playwright: محلی اجرا نشد (مرورگر نصب نبود)؛ در CI اجرا می‌شود.
+- MySQL 8 PHPUnit/Concurrency/Upgrade و SQL Import: محلی اجرا نشد (MySQL نصب نبود)؛ در CI روی Commit `b910e0c` **موفق** شد.
+- Playwright Chromium (۸ تست، ۵ Viewport، ۳ تم، مشتری/مدیر، Asset محلی): محلی اجرا نشد؛ در CI روی Commit `b910e0c` **موفق** شد.
 - MariaDB: اجرا نشد.
 - Backup/Restore واقعی: اجرا نشد.
 
@@ -67,7 +69,7 @@
 - Index/Unique جدید: `cart_items(cart_id, product_id, variant_key)`، `carts.active_key`، `newsletter_subscribers(status)`، `newsletter_subscribers(confirmation_token_hash)`، `newsletter_subscribers(email)`، `otp_codes(dispatched_at)`، `newsletter_subscribers(token_hash)`.
 - Migrationهای قدیمی: `2026_12_27_000500_remove_loyalty.php` دیگر تغییر نکرده و با `main` یکسان است.
 - Upgrade از v1.0.3: روی SQLite با تست‌های `LoyaltyRemovalMigrationTest` (Rollback/Re-Migrate/حفظ داده‌ها) موفق؛ Upgrade واقعی روی MySQL 8 در CI انجام می‌شود و محلی تست نشد.
-- SQL Installer: `database/install/eli_schema.sql` بازتولید شد و ستون‌های جدید را دارد (۵۹ جدول کاربردی + `migrations`).
+- SQL Installer: `database/install/eli_schema.sql` بازتولید شد، ستون‌های جدید را دارد و `newsletter_subscribers_email_unique` فقط یک‌بار و `carts_active_key_unique` را شامل می‌شود (۵۹ جدول کاربردی + `migrations`). Import آن در MySQL 8 روی CI موفق شد.
 
 ## F. امنیت (خلاصه)
 
@@ -89,8 +91,8 @@
 
 ## H. محدودیت‌ها (تست‌نشده)
 
-- MySQL 8 واقعی و Concurrency Tests در این محیط Local (فقط CI)
-- Playwright/Chromium در این محیط Local (فقط CI)
+- MySQL 8 واقعی و Concurrency Tests در این محیط Local (در CI موفق)
+- Playwright/Chromium در این محیط Local (در CI موفق)
 - MariaDB
 - هاست اشتراکی واقعی، Cron/flock واقعی، Backup/Restore واقعی
 - SMTP واقعی و تحویل واقعی ایمیل
