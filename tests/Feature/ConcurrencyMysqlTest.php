@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessCampaignRecipients;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
+use App\Models\CustomerProfile;
 use App\Models\Order;
 use App\Models\OrderRefund;
 use App\Models\OtpCode;
@@ -40,6 +41,12 @@ class ConcurrencyMysqlTest extends BaseTestCase
             $this->markTestSkipped('pcntl/posix extensions are required for multi-process tests.');
         }
         $this->seed();
+        // Send-time consent is enforced for real SMS campaigns; the concurrency
+        // delivery fixture needs an explicitly opted-in customer.
+        CustomerProfile::updateOrCreate(
+            ['user_id' => User::where('mobile', '09120000000')->value('id')],
+            ['marketing_opt_in' => true]
+        );
     }
 
     /**
