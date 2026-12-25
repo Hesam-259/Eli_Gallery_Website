@@ -5,7 +5,7 @@
         <button type="submit" class="btn btn-primary shrink-0">عضویت</button>
     </div>
     {{-- Honeypot field: hidden from real users, filled only by bots. --}}
-    <div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">
+    <div aria-hidden="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none;">
         <label for="newsletter-website">وب‌سایت</label>
         <input id="newsletter-website" type="text" tabindex="-1" autocomplete="off" wire:model="website">
     </div>

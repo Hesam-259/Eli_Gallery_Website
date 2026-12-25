@@ -47,22 +47,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright tests
-        run: |
-          set +e
-          set -o pipefail
-          npx playwright test 2>&1 | tee /tmp/playwright-output.txt
-          status=$?
-          {
-            echo '### Playwright output (tail)'
-            echo '```'
-            tail -n 150 /tmp/playwright-output.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$status" -ne 0 ]; then
-            escaped=$(tail -n 100 /tmp/playwright-output.txt | tr '\r' ' ' | sed -e 's/%/%25/g' -e ':a;N;$!ba;s/\n/%0A/g')
-            echo "::error title=Playwright failure detail::${escaped}"
-          fi
-          exit $status
+        run: npx playwright test
 
       - name: Upload Playwright report and traces
         if: always()
