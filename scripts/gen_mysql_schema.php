@@ -52,6 +52,7 @@ SET time_zone = '+03:30';\n"."
 SET FOREIGN_KEY_CHECKS = 0;\n\n";
 $tables = 0;
 $createdTables = [];
+$seenUniqueIndexes = [];
 foreach ($queries as $q) {
     $sql = $q['query'] ?? '';
     if (! preg_match('/^(create table|alter table|create index)/i', trim($sql))) {
@@ -73,6 +74,14 @@ foreach ($queries as $q) {
     }
     if (stripos(ltrim($line), 'create table') === 0 && stripos($line, 'ENGINE=') === false) {
         $line .= ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    }
+    // In pretend mode Schema::getIndexes() cannot see earlier DDL, so conditional
+    // unique indexes can be emitted twice. Keep the first one only.
+    if (preg_match('/add unique `([^`]+)`/i', $line, $um)) {
+        if (isset($seenUniqueIndexes[$um[1]])) {
+            continue;
+        }
+        $seenUniqueIndexes[$um[1]] = true;
     }
     $out .= $line.";\n";
     if (stripos(ltrim($line), 'create table') === 0) {

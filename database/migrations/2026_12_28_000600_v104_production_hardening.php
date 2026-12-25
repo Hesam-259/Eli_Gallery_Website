@@ -143,24 +143,22 @@ return new class extends Migration
                 $table->string('active_key', 100)->nullable();
             });
         }
-        if (Schema::hasTable('carts')) {
-            $seenKeys = [];
-            DB::table('carts')->where('status', 'active')->orderBy('id')
-                ->get(['id', 'user_id', 'session_key'])
-                ->each(function ($cart) use (&$seenKeys) {
-                    $key = $cart->user_id ? 'user:'.$cart->user_id : (filled($cart->session_key) ? 'guest:'.$cart->session_key : null);
-                    if (! $key || isset($seenKeys[$key])) {
-                        return;
-                    }
-                    $seenKeys[$key] = true;
-                    DB::table('carts')->where('id', $cart->id)->update(['active_key' => $key]);
-                });
-            $cartIndexes = collect(Schema::getIndexes('carts'))->pluck('name')->all();
-            if (! in_array('carts_active_key_unique', $cartIndexes, true)) {
-                Schema::table('carts', function (Blueprint $table) {
-                    $table->unique('active_key', 'carts_active_key_unique');
-                });
-            }
+        $seenKeys = [];
+        DB::table('carts')->where('status', 'active')->orderBy('id')
+            ->get(['id', 'user_id', 'session_key'])
+            ->each(function ($cart) use (&$seenKeys) {
+                $key = $cart->user_id ? 'user:'.$cart->user_id : (filled($cart->session_key) ? 'guest:'.$cart->session_key : null);
+                if (! $key || isset($seenKeys[$key])) {
+                    return;
+                }
+                $seenKeys[$key] = true;
+                DB::table('carts')->where('id', $cart->id)->update(['active_key' => $key]);
+            });
+        $cartIndexes = collect(Schema::getIndexes('carts'))->pluck('name')->all();
+        if (! in_array('carts_active_key_unique', $cartIndexes, true)) {
+            Schema::table('carts', function (Blueprint $table) {
+                $table->unique('active_key', 'carts_active_key_unique');
+            });
         }
 
         // 3c) OTP send state so a crash before the provider call does not lock the user
