@@ -242,7 +242,19 @@ alter table `cart_items` add `variant_key` varchar(30) not null default '0';
 alter table `cart_items` add unique `cart_items_cart_product_variant_key_unique`(`cart_id`, `product_id`, `variant_key`);
 alter table `newsletter_subscribers` add `token_hash` varchar(64) null;
 alter table `newsletter_subscribers` add index `newsletter_subscribers_token_hash_index`(`token_hash`);
+alter table `newsletter_subscribers` add `status` varchar(20) not null default 'active';
+alter table `newsletter_subscribers` add `confirmation_token_hash` varchar(64) null;
+alter table `newsletter_subscribers` add `confirmation_expires_at` timestamp null;
+alter table `newsletter_subscribers` add `confirmed_at` timestamp null;
+alter table `newsletter_subscribers` add `unsubscribed_at` timestamp null;
+alter table `newsletter_subscribers` add index `newsletter_subscribers_status_index`(`status`);
+alter table `newsletter_subscribers` add index `newsletter_subscribers_confirmation_token_hash_index`(`confirmation_token_hash`);
+alter table `newsletter_subscribers` add unique `newsletter_subscribers_email_unique`(`email`);
 alter table `campaigns` add `suppressed_count` int unsigned not null default '0';
+alter table `carts` add `active_key` varchar(100) null;
+alter table `otp_codes` add `send_status` varchar(20) null;
+alter table `otp_codes` add `dispatched_at` timestamp null;
+alter table `otp_codes` add index `otp_codes_dispatched_at_index`(`dispatched_at`);
 
 -- Mark migrations as already run (so /install can complete the setup after this import)
 create table `migrations` (`id` int unsigned not null auto_increment primary key, `migration` varchar(255) not null, `batch` int not null) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

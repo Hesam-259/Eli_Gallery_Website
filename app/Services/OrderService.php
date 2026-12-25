@@ -12,10 +12,14 @@ use App\Models\Order;
 use App\Models\OrderEvent;
 use App\Models\OrderRefund;
 use App\Models\PaymentAttempt;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\ReturnRequest;
 use App\Models\ShippingMethod;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class OrderService
@@ -64,35 +68,51 @@ class OrderService
                 $seenLines[$lineKey] = true;
             }
 
+            // Lock product and variant rows in a fixed order (by id) before
+            // validating prices and stock, so a concurrent admin price/stock change
+            // cannot interleave with this checkout.
+            $lockedProducts = Product::whereIn('id', $items->pluck('product_id')->unique()->sort()->values()->all())
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $variantIds = $items->pluck('variant_id')->filter()->unique()->sort()->values()->all();
+            $lockedVariants = $variantIds === []
+                ? collect()
+                : ProductVariant::whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
             // Re-validate every line: active product, valid active variant, stock and unit price.
+            $isTest = true; // Only the simulated test gateway exists in this release.
             $subtotal = 0;
             $quantity = 0;
+            $lines = [];
             foreach ($items as $item) {
-                $product = $item->product;
+                $product = $lockedProducts->get($item->product_id);
                 if (! $product || ! $product->is_active) {
                     throw ValidationException::withMessages(['cart' => 'یکی از محصولات سبد خرید دیگر در دسترس نیست.']);
                 }
                 $hasVariants = $product->variants()->exists();
-                $variant = $item->variant;
-                if ($hasVariants) {
-                    if (! $variant || (int) $variant->product_id !== (int) $product->id) {
-                        throw ValidationException::withMessages(['cart' => 'یکی از اقلام سبد خرید نیاز به انتخاب مجدد دارد.']);
-                    }
-                    if (! $variant->is_active) {
-                        throw ValidationException::withMessages(['cart' => 'یکی از تنوع‌های انتخاب‌شده دیگر فعال نیست.']);
-                    }
-                } elseif ($item->variant_id) {
-                    throw ValidationException::withMessages(['cart' => 'یکی از اقلام سبد خرید نامعتبر است.']);
+                if (! $hasVariants) {
+                    // No variant means no controllable stock: never sell it.
+                    throw ValidationException::withMessages(['cart' => 'یکی از محصولات سبد خرید تنوع فعال ندارد و قابل خرید نیست.']);
+                }
+                $variant = $item->variant_id ? $lockedVariants->get($item->variant_id) : null;
+                if (! $variant || (int) $variant->product_id !== (int) $product->id) {
+                    throw ValidationException::withMessages(['cart' => 'یکی از اقلام سبد خرید نیاز به انتخاب مجدد دارد.']);
+                }
+                if (! $variant->is_active) {
+                    throw ValidationException::withMessages(['cart' => 'یکی از تنوع‌های انتخاب‌شده دیگر فعال نیست.']);
                 }
                 if ((int) $item->quantity < 1 || (int) $item->quantity > 10) {
                     throw ValidationException::withMessages(['cart' => 'تعداد یکی از اقلام سبد خرید نامعتبر است.']);
                 }
-                $unitPrice = (int) $product->price + (int) ($variant?->price_adjustment ?? 0);
+                $unitPrice = (int) $product->price + (int) $variant->price_adjustment;
                 if ($unitPrice <= 0) {
                     throw ValidationException::withMessages(['cart' => 'قیمت یکی از اقلام سبد خرید نامعتبر است.']);
                 }
+                if (! $isTest && $variant->availableQuantity() < (int) $item->quantity) {
+                    throw ValidationException::withMessages(['cart' => 'موجودی یکی از اقلام سبد خرید کافی نیست.']);
+                }
                 $subtotal += $unitPrice * (int) $item->quantity;
                 $quantity += (int) $item->quantity;
+                $lines[] = ['product' => $product, 'variant' => $variant, 'quantity' => (int) $item->quantity, 'unit_price' => $unitPrice];
             }
 
             // Revalidate shipping eligibility from locked server-side rows.
@@ -149,7 +169,6 @@ class OrderService
             }
 
             $total = max(0, $beforeGift - $giftAmount);
-            $isTest = true; // Only the simulated test gateway exists in this release.
 
             $order = Order::create([
                 'order_number' => Order::generateNumber(),
@@ -170,29 +189,33 @@ class OrderService
                 'is_test_transaction' => $isTest,
             ]);
 
-            foreach ($items as $item) {
-                $product = $item->product;
-                $variant = $item->variant;
+            foreach ($lines as $line) {
+                $product = $line['product'];
+                $variant = $line['variant'];
                 $image = $product->primaryImage();
-                $unitPrice = (int) $product->price + (int) ($variant?->price_adjustment ?? 0);
+                $unitPrice = $line['unit_price'];
                 $order->items()->create([
                     'product_id' => $product->id,
-                    'variant_id' => $variant?->id,
+                    'variant_id' => $variant->id,
                     'product_name' => $product->name,
                     'slug' => $product->slug,
                     'image' => $image?->path,
-                    'sku' => $variant?->sku,
-                    'color' => $variant?->color,
-                    'size' => $variant?->size,
+                    'sku' => $variant->sku,
+                    'color' => $variant->color,
+                    'size' => $variant->size,
                     'unit_price' => $unitPrice,
-                    'quantity' => (int) $item->quantity,
-                    'line_total' => $unitPrice * (int) $item->quantity,
+                    'quantity' => $line['quantity'],
+                    'line_total' => $unitPrice * $line['quantity'],
                 ]);
             }
 
-            $this->inventory->reserve($order, $items->filter(fn ($i) => $i->variant_id)->map(fn ($i) => [
-                'variant_id' => $i->variant_id, 'quantity' => (int) $i->quantity,
-            ])->values()->all(), 30);
+            // Sandbox policy: test orders never reserve or consume real stock, so
+            // repeated test checkouts cannot lock real inventory.
+            if (! $isTest) {
+                $this->inventory->reserve($order, collect($lines)->map(fn ($l) => [
+                    'variant_id' => $l['variant']->id, 'quantity' => $l['quantity'],
+                ])->values()->all(), 30);
+            }
 
             if ($coupon) {
                 // Record usage now to block coupon overuse. Test usages are flagged and
@@ -233,8 +256,17 @@ class OrderService
 
             // Convert the cart: keep a record and start a fresh active cart.
             $cart->items()->delete();
-            $cart->update(['status' => 'converted', 'coupon_code' => null, 'gift_card_code' => null, 'gift_card_amount' => 0]);
-            Cart::create(['user_id' => $user->id, 'session_key' => $this->carts->sessionKey(), 'status' => 'active']);
+            $hasActiveKey = Schema::hasColumn('carts', 'active_key');
+            $cart->update(['status' => 'converted', 'coupon_code' => null, 'gift_card_code' => null, 'gift_card_amount' => 0] + ($hasActiveKey ? ['active_key' => null] : []));
+            $activeKey = 'user:'.$user->id;
+            $alreadyActive = $hasActiveKey && Cart::where('active_key', $activeKey)->where('status', 'active')->exists();
+            if (! $alreadyActive) {
+                try {
+                    Cart::create(['user_id' => $user->id, 'session_key' => $this->carts->sessionKey(), 'status' => 'active'] + ($hasActiveKey ? ['active_key' => $activeKey] : []));
+                } catch (QueryException) {
+                    // A concurrent request already created the new active cart.
+                }
+            }
 
             return $order->load('items', 'paymentAttempts');
         });

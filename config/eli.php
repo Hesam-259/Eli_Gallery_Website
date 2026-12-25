@@ -38,6 +38,10 @@ return [
         'farazsms' => [
             'api_key' => env('FARAZSMS_API_KEY'),
             'sender' => env('FARAZSMS_SENDER'),
+            // Pattern UID from the FarazSMS panel (required for OTP).
+            'otp_pattern' => env('FARAZSMS_OTP_PATTERN_CODE'),
+            // Variable name used inside that pattern, e.g. "code" in %code%.
+            'otp_pattern_var' => env('FARAZSMS_OTP_PATTERN_VAR', 'code'),
         ],
     ],
 

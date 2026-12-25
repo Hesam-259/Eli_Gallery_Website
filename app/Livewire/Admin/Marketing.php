@@ -2,10 +2,8 @@
 
 namespace App\Livewire\Admin;
 
-use App\Jobs\ProcessCampaignRecipients;
 use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\Campaign;
-use App\Models\CampaignRecipient;
 use App\Models\Cart;
 use App\Models\Category;
 use App\Models\Coupon;
@@ -15,6 +13,7 @@ use App\Models\NewsletterSubscriber;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\CampaignQueueService;
 use App\Services\Sms\SmsManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -279,79 +278,24 @@ class Marketing extends Component
         $this->dispatch('toast', message: 'عضویت خبرنامه حذف شد.');
     }
 
-    public function sendCampaign(int $id, SmsManager $sms, AuditService $audit): void
+    public function sendCampaign(int $id, SmsManager $sms, AuditService $audit, CampaignQueueService $queue): void
     {
         $this->authorizeAdmin('marketing.manage');
         $campaign = Campaign::findOrFail($id);
-        $already = null;
-        $noRecipients = false;
 
-        DB::transaction(function () use ($campaign, &$already, &$noRecipients) {
-            // Row lock serialises concurrent send clicks so only one queue job is
-            // created per campaign state transition.
-            $locked = Campaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
-            if (in_array($locked->status, ['sent', 'queued', 'processing'], true)) {
-                $already = $locked->status === 'sent'
-                    ? 'این کمپین قبلا ارسال شده است.'
-                    : 'این کمپین در حال ارسال است؛ لطفا منتظر بمانید.';
-
-                return;
-            }
-
-            $recipients = $this->resolveRecipients($locked);
-            if (empty($recipients)) {
-                $locked->update([
-                    'status' => 'failed', 'recipients_count' => 0, 'sent_count' => 0,
-                    'logged_count' => 0, 'failed_count' => 0, 'uncertain_count' => 0, 'suppressed_count' => 0, 'sent_at' => now(),
-                ]);
-                $noRecipients = true;
-
-                return;
-            }
-
-            foreach ($recipients as $r) {
-                $row = CampaignRecipient::firstOrCreate(
-                    ['campaign_id' => $locked->id, 'recipient_key' => $r['key']],
-                    [
-                        'user_id' => $r['user_id'] ?? null,
-                        'name' => $r['name'] ?? null,
-                        'mobile' => $r['mobile'] ?? null,
-                        'email' => $r['email'] ?? null,
-                        // Each recipient gets its own high-entropy unsubscribe token.
-                        'unsubscribe_token' => ($r['token'] ?? null) ?: Str::random(48),
-                        'channel' => $locked->channel,
-                        'status' => 'pending',
-                    ]
-                );
-                // Retry only permanent failures; delivered/logged/uncertain rows are never resent.
-                if ($row->wasRecentlyCreated === false && $row->status === 'failed') {
-                    $row->update([
-                        'status' => 'pending', 'error' => null, 'attempts' => 0,
-                        'claimed_at' => null, 'claimed_by' => null,
-                    ]);
-                }
-            }
-            $locked->update([
-                'status' => 'queued',
-                'recipients_count' => CampaignRecipient::where('campaign_id', $locked->id)->count(),
-                'sent_count' => 0,
-                'failed_count' => 0,
-                'logged_count' => 0, 'uncertain_count' => 0, 'suppressed_count' => 0, 'sent_at' => null,
-            ]);
-        });
-
-        if ($already !== null) {
-            $this->campaignResult = $already;
+        // Durable, chunked queueing: recipients are built in small chunks and the
+        // campaign is queued so crash recovery can resume or re-dispatch it.
+        $outcome = $queue->start($campaign);
+        if ($outcome['state'] === 'already') {
+            $this->campaignResult = $outcome['message'];
 
             return;
         }
-        if ($noRecipients) {
-            $this->campaignResult = 'هیچ گیرنده واجد شرایطی (با رضایت بازاریابی) برای این کمپین یافت نشد.';
+        if ($outcome['state'] === 'no_recipients') {
+            $this->campaignResult = $outcome['message'];
 
             return;
         }
-
-        ProcessCampaignRecipients::dispatch($campaign->id);
 
         $fresh = $campaign->fresh();
         $audit->log('campaign.send', 'Campaign', $id, [
@@ -388,7 +332,7 @@ class Marketing extends Component
         $channel = $campaign->channel;
 
         if ($channel === 'email') {
-            $query = NewsletterSubscriber::where('is_active', true);
+            $query = NewsletterSubscriber::where('is_active', true)->where('status', 'active');
             if ($segment !== 'newsletter' && $segment !== 'all') {
                 $emails = $this->segmentUsers($segment)->pluck('email')->filter()->map(fn ($e) => mb_strtolower($e))->all();
                 if (empty($emails)) {
@@ -464,7 +408,7 @@ class Marketing extends Component
                 'vip' => User::where('is_admin', false)->whereHas('orders', fn ($q) => $q->where('is_test_transaction', false)->where('payment_status', 'paid')->whereNotIn('status', ['refunded', 'cancelled']))->count(),
                 'inactive' => User::where('is_admin', false)->whereDoesntHave('orders', fn ($q) => $q->where('created_at', '>=', now()->subDays(60)))->count(),
                 'abandoned_cart' => Cart::where('status', 'active')->whereNotNull('user_id')->where('last_activity_at', '<', now()->subMinutes(60))->whereHas('items')->distinct('user_id')->count('user_id'),
-                'newsletter' => NewsletterSubscriber::where('is_active', true)->count(),
+                'newsletter' => NewsletterSubscriber::where('is_active', true)->where('status', 'active')->count(),
             ],
         ]);
     }

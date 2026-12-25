@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ShippingMethod;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -37,29 +38,46 @@ class CartService
     public function cart(bool $create = true): ?Cart
     {
         $key = auth()->check() ? 'user:'.auth()->id() : 'guest:'.$this->sessionKey();
-        $resolve = function () use ($create) {
+        $find = function (): ?Cart {
             if (auth()->check()) {
-                $cart = Cart::where('user_id', auth()->id())->where('status', 'active')->orderBy('id')->first();
-                if (! $cart && $create) {
-                    $cart = Cart::create(['user_id' => auth()->id(), 'session_key' => $this->sessionKey(), 'status' => 'active']);
-                }
-            } else {
-                $cart = Cart::whereNull('user_id')->where('session_key', $this->sessionKey())->where('status', 'active')->orderBy('id')->first();
-                if (! $cart && $create) {
-                    $cart = Cart::create(['session_key' => $this->sessionKey(), 'status' => 'active']);
-                }
+                return Cart::where('user_id', auth()->id())->where('status', 'active')->orderBy('id')->first();
             }
 
-            return $cart;
+            return Cart::whereNull('user_id')->where('session_key', $this->sessionKey())->where('status', 'active')->orderBy('id')->first();
         };
 
-        try {
-            // Serialise creation so two concurrent requests cannot create two active carts.
-            $cart = $create
-                ? Cache::lock('eli:cart-resolve:'.sha1($key), 5)->block(5, $resolve)
-                : $resolve();
-        } catch (LockTimeoutException) {
-            $cart = $resolve();
+        if (! $create) {
+            $cart = $find();
+        } else {
+            $cart = $find();
+            if (! $cart) {
+                try {
+                    // Serialise creation, then rely on the unique carts.active_key
+                    // constraint as the final DB-level guarantee. On lock timeout we
+                    // never fall back to an unlocked create path (fail closed).
+                    $cart = Cache::lock('eli:cart-resolve:'.sha1($key), 5)->block(5, function () use ($find, $key): Cart {
+                        $existing = $find();
+                        if ($existing) {
+                            return $existing;
+                        }
+                        $attributes = auth()->check()
+                            ? ['user_id' => auth()->id(), 'session_key' => $this->sessionKey()]
+                            : ['session_key' => $this->sessionKey()];
+                        $hasActiveKey = Schema::hasColumn('carts', 'active_key');
+                        try {
+                            return Cart::create($attributes + ['status' => 'active'] + ($hasActiveKey ? ['active_key' => $key] : []));
+                        } catch (QueryException $e) {
+                            $raced = $hasActiveKey ? Cart::where('active_key', $key)->where('status', 'active')->first() : null;
+                            if ($raced) {
+                                return $raced;
+                            }
+                            throw $e;
+                        }
+                    });
+                } catch (LockTimeoutException) {
+                    throw ValidationException::withMessages(['cart' => 'سیستم در حال پردازش درخواست‌های زیاد است. لطفا چند لحظه بعد دوباره تلاش کنید.']);
+                }
+            }
         }
         if ($cart) {
             $cart->forceFill(['last_activity_at' => now()])->saveQuietly();
@@ -87,8 +105,19 @@ class CartService
             if (! $guest) {
                 return;
             }
-            $userCart = Cart::where('user_id', $userId)->where('status', 'active')->lockForUpdate()->first()
-                ?? Cart::create(['user_id' => $userId, 'status' => 'active', 'session_key' => $this->sessionKey()]);
+            $hasActiveKey = Schema::hasColumn('carts', 'active_key');
+            $userCart = Cart::where('user_id', $userId)->where('status', 'active')->lockForUpdate()->first();
+            if (! $userCart) {
+                $userKey = 'user:'.$userId;
+                try {
+                    $userCart = Cart::create(['user_id' => $userId, 'status' => 'active', 'session_key' => $this->sessionKey()] + ($hasActiveKey ? ['active_key' => $userKey] : []));
+                } catch (QueryException $e) {
+                    $userCart = $hasActiveKey ? Cart::where('active_key', $userKey)->where('status', 'active')->lockForUpdate()->first() : null;
+                    if (! $userCart) {
+                        throw $e;
+                    }
+                }
+            }
             foreach ($guest->items()->with('product', 'variant')->get() as $item) {
                 $product = $item->product;
                 $variant = $item->variant;
@@ -148,7 +177,7 @@ class CartService
             }
 
             $guest->items()->delete();
-            $guest->update(['status' => 'converted']);
+            $guest->update(['status' => 'converted'] + (Schema::hasColumn('carts', 'active_key') ? ['active_key' => null] : []));
         });
 
         return $warnings;
@@ -165,20 +194,19 @@ class CartService
             throw ValidationException::withMessages(['cart' => 'این محصول در دسترس نیست.']);
         }
         $hasAnyVariant = $product->variants()->exists();
-        if ($hasAnyVariant) {
-            if (! $variant || (int) $variant->product_id !== (int) $product->id) {
-                $hasActive = $product->variants()->where('is_active', true)->exists();
-                throw ValidationException::withMessages(['cart' => $hasActive
-                    ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
-                    : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
-            }
-            if (! $variant->is_active) {
-                throw ValidationException::withMessages(['cart' => 'این تنوع محصول دیگر فعال نیست. لطفا گزینه دیگری انتخاب کنید.']);
-            }
-        } else {
-            if ($variant) {
-                throw ValidationException::withMessages(['cart' => 'تنوع انتخاب‌شده برای این محصول معتبر نیست.']);
-            }
+        if (! $hasAnyVariant) {
+            // Inventory is tracked per variant. A product without any variant has no
+            // controllable stock, so it must never be purchasable (fail closed).
+            throw ValidationException::withMessages(['cart' => 'این محصول تنوع فعال ندارد و موجودی قابل کنترلی برای فروش ندارد.']);
+        }
+        if (! $variant || (int) $variant->product_id !== (int) $product->id) {
+            $hasActive = $product->variants()->where('is_active', true)->exists();
+            throw ValidationException::withMessages(['cart' => $hasActive
+                ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
+                : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
+        }
+        if (! $variant->is_active) {
+            throw ValidationException::withMessages(['cart' => 'این تنوع محصول دیگر فعال نیست. لطفا گزینه دیگری انتخاب کنید.']);
         }
         if ($quantity < 1) {
             throw ValidationException::withMessages(['cart' => 'تعداد انتخاب‌شده نامعتبر است.']);
@@ -201,19 +229,15 @@ class CartService
             return 0;
         }
         $hasAnyVariant = $product->variants()->exists();
-        if ($hasAnyVariant && (! $variant || ! $variant->is_active || (int) $variant->product_id !== (int) $product->id)) {
+        if (! $hasAnyVariant || ! $variant || ! $variant->is_active || (int) $variant->product_id !== (int) $product->id) {
             return 0;
         }
-        $unitPrice = (int) $product->price + (int) ($variant?->price_adjustment ?? 0);
+        $unitPrice = (int) $product->price + (int) $variant->price_adjustment;
         if ($unitPrice <= 0) {
             return 0;
         }
-        $limit = 10;
-        if ($variant) {
-            $limit = min($limit, $variant->availableQuantity());
-        }
 
-        return max(0, $limit);
+        return max(0, min(10, $variant->availableQuantity()));
     }
 
     /**
@@ -236,18 +260,17 @@ class CartService
 
             $hasAnyVariant = $product->variants()->exists();
             $variant = null;
-            if ($hasAnyVariant) {
-                if ($variantId) {
-                    $variant = $product->variants()->where('is_active', true)->find($variantId);
-                }
-                if (! $variant) {
-                    $hasActive = $product->variants()->where('is_active', true)->exists();
-                    throw ValidationException::withMessages(['cart' => $hasActive
-                        ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
-                        : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
-                }
-            } elseif ($variantId) {
-                throw ValidationException::withMessages(['cart' => 'تنوع انتخاب‌شده برای این محصول معتبر نیست.']);
+            if (! $hasAnyVariant) {
+                throw ValidationException::withMessages(['cart' => 'این محصول تنوع فعال ندارد و موجودی قابل کنترلی برای فروش ندارد.']);
+            }
+            if ($variantId) {
+                $variant = $product->variants()->where('is_active', true)->find($variantId);
+            }
+            if (! $variant) {
+                $hasActive = $product->variants()->where('is_active', true)->exists();
+                throw ValidationException::withMessages(['cart' => $hasActive
+                    ? 'لطفا رنگ و سایز محصول را انتخاب کنید.'
+                    : 'این محصول در حال حاضر تنوع فعال ندارد و قابل خرید نیست.']);
             }
 
             $variantKey = $variant?->id ? (string) $variant->id : '0';
@@ -342,24 +365,42 @@ class CartService
     public function applyCoupon(string $code): array
     {
         $cart = $this->cart();
-        $cart = Cart::whereKey($cart->id)->lockForUpdate()->firstOrFail();
-        $items = $cart->items()->with('product.category', 'product.variants', 'variant')->get();
-        if ($items->isEmpty()) {
+        if (! $cart) {
             return ['ok' => false, 'message' => 'سبد خرید شما خالی است.'];
         }
-        $result = $this->discounts->validateCode($code, auth()->user(), $items);
-        if (! $result['ok']) {
-            return ['ok' => false, 'message' => $result['message']];
-        }
-        $cart->update(['coupon_code' => $result['coupon']->code]);
 
-        return ['ok' => true, 'message' => 'کد تخفیف اعمال شد: '.toman($result['discount']).' تخفیف'];
+        return DB::transaction(function () use ($cart, $code) {
+            // Mutation happens under transaction + cart row lock, never before it.
+            $cart = Cart::whereKey($cart->id)->lockForUpdate()->first();
+            if (! $cart || $cart->status !== 'active') {
+                return ['ok' => false, 'message' => 'سبد خرید شما معتبر نیست.'];
+            }
+            $items = $cart->items()->with('product.category', 'product.variants', 'variant')->get();
+            if ($items->isEmpty()) {
+                return ['ok' => false, 'message' => 'سبد خرید شما خالی است.'];
+            }
+            $result = $this->discounts->validateCode($code, auth()->user(), $items);
+            if (! $result['ok']) {
+                return ['ok' => false, 'message' => $result['message']];
+            }
+            $cart->update(['coupon_code' => $result['coupon']->code]);
+
+            return ['ok' => true, 'message' => 'کد تخفیف اعمال شد: '.toman($result['discount']).' تخفیف'];
+        });
     }
 
     public function removeCoupon(): void
     {
         $cart = $this->cart(false);
-        $cart?->update(['coupon_code' => null]);
+        if (! $cart) {
+            return;
+        }
+        DB::transaction(function () use ($cart) {
+            $locked = Cart::whereKey($cart->id)->lockForUpdate()->first();
+            if ($locked && $locked->status === 'active') {
+                $locked->update(['coupon_code' => null]);
+            }
+        });
     }
 
     /**
@@ -368,24 +409,47 @@ class CartService
     public function applyGiftCard(string $code): array
     {
         $code = trim($code);
-        $gift = GiftCard::where('code', $code)->first();
-        if (! $gift || ! $gift->isValid()) {
+        if ($code === '') {
             return ['ok' => false, 'message' => 'کارت هدیه معتبر نیست یا موجودی آن تمام شده است.'];
         }
-        if ($gift->issued_to_user_id && auth()->check() && (int) $gift->issued_to_user_id !== (int) auth()->id()) {
-            return ['ok' => false, 'message' => 'این کارت هدیه به حساب شما تعلق ندارد.'];
+        $cart = $this->cart();
+        if (! $cart) {
+            return ['ok' => false, 'message' => 'سبد خرید شما خالی است.'];
         }
-        if ($gift->issued_to_user_id && ! auth()->check()) {
-            return ['ok' => false, 'message' => 'برای استفاده از این کارت هدیه وارد حساب کاربری شوید.'];
-        }
-        $this->cart()->update(['gift_card_code' => $gift->code]);
 
-        return ['ok' => true, 'message' => 'کارت هدیه اعمال شد.'];
+        return DB::transaction(function () use ($cart, $code) {
+            $lockedCart = Cart::whereKey($cart->id)->lockForUpdate()->first();
+            if (! $lockedCart || $lockedCart->status !== 'active') {
+                return ['ok' => false, 'message' => 'سبد خرید شما معتبر نیست.'];
+            }
+            $gift = GiftCard::where('code', $code)->lockForUpdate()->first();
+            if (! $gift || ! $gift->isValid()) {
+                return ['ok' => false, 'message' => 'کارت هدیه معتبر نیست یا موجودی آن تمام شده است.'];
+            }
+            if ($gift->issued_to_user_id && auth()->check() && (int) $gift->issued_to_user_id !== (int) auth()->id()) {
+                return ['ok' => false, 'message' => 'این کارت هدیه به حساب شما تعلق ندارد.'];
+            }
+            if ($gift->issued_to_user_id && ! auth()->check()) {
+                return ['ok' => false, 'message' => 'برای استفاده از این کارت هدیه وارد حساب کاربری شوید.'];
+            }
+            $lockedCart->update(['gift_card_code' => $gift->code]);
+
+            return ['ok' => true, 'message' => 'کارت هدیه اعمال شد.'];
+        });
     }
 
     public function removeGiftCard(): void
     {
-        $this->cart(false)?->update(['gift_card_code' => null, 'gift_card_amount' => 0]);
+        $cart = $this->cart(false);
+        if (! $cart) {
+            return;
+        }
+        DB::transaction(function () use ($cart) {
+            $locked = Cart::whereKey($cart->id)->lockForUpdate()->first();
+            if ($locked && $locked->status === 'active') {
+                $locked->update(['gift_card_code' => null, 'gift_card_amount' => 0]);
+            }
+        });
     }
 
     /**

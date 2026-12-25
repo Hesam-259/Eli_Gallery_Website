@@ -54,8 +54,10 @@ Route::get('/track', [TrackController::class, 'index'])->name('track');
 Route::post('/track', [TrackController::class, 'lookup'])->name('track.lookup')->middleware('throttle:20,1');
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap');
 Route::get('/media/{path}', [MediaController::class, 'show'])->where('path', '.*')->name('media.show');
+Route::get('/newsletter/confirm/{token}', [NewsletterController::class, 'confirmForm'])->where('token', '[A-Za-z0-9]+')->name('newsletter.confirm');
+Route::post('/newsletter/confirm/{token}', [NewsletterController::class, 'confirm'])->where('token', '[A-Za-z0-9]+')->middleware('throttle:30,1')->name('newsletter.confirm.post');
 Route::get('/newsletter/unsubscribe/{token}', [NewsletterController::class, 'unsubscribe'])->where('token', '[A-Za-z0-9]+')->name('newsletter.unsubscribe');
-Route::post('/newsletter/unsubscribe/{token}', [NewsletterController::class, 'confirmUnsubscribe'])->where('token', '[A-Za-z0-9]+')->name('newsletter.unsubscribe.post');
+Route::post('/newsletter/unsubscribe/{token}', [NewsletterController::class, 'confirmUnsubscribe'])->where('token', '[A-Za-z0-9]+')->middleware('throttle:30,1')->name('newsletter.unsubscribe.post');
 
 // Customer authentication (mobile OTP)
 Route::middleware('guest')->group(function () {

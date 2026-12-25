@@ -43,8 +43,15 @@ return new class extends Migration
                 ->orderBy('id')
                 ->get(['id', 'quantity']);
             if ($rows->count() > 1) {
+                $total = (int) $rows->sum('quantity');
+                if ($total > 10) {
+                    // Never clamp silently: the 10-item business cap would delete
+                    // customer intent without a record. Stop and ask for manual review.
+                    throw new RuntimeException(
+                        'Cart line merge stopped: cart '.$dup->cart_id.' product '.$dup->product_id.' variant_key '.$dup->vkey.' has '.$rows->count().' duplicate rows totalling '.$total.' items, above the 10-item business limit. Back up the database, review or split these cart_items rows manually, then rerun the migration.'
+                    );
+                }
                 $keep = $rows->first();
-                $total = min(10, (int) $rows->sum('quantity'));
                 DB::table('cart_items')->where('id', $keep->id)->update(['quantity' => max(1, $total)]);
                 DB::table('cart_items')->whereIn('id', $rows->slice(1)->pluck('id')->all())->delete();
             }
@@ -60,23 +67,64 @@ return new class extends Migration
             });
         }
 
-        // 2) Newsletter token stored as SHA-256 hash. Legacy plaintext token remains
-        // readable for already-delivered unsubscribe links, and new tokens use token_hash.
+        // 2) Newsletter tokens are stored as SHA-256 hashes only. Legacy plaintext
+        // tokens are hashed first, then cleared, so already-delivered unsubscribe
+        // links keep working through token_hash without keeping a recoverable secret.
         if (! Schema::hasColumn('newsletter_subscribers', 'token_hash')) {
             Schema::table('newsletter_subscribers', function (Blueprint $table) {
                 $table->string('token_hash', 64)->nullable()->index();
             });
-            DB::table('newsletter_subscribers')
-                ->whereNotNull('token')
-                ->orderBy('id')
-                ->chunkById(200, function ($rows) {
-                    foreach ($rows as $row) {
-                        if ($row->token) {
-                            DB::table('newsletter_subscribers')->where('id', $row->id)
-                                ->update(['token_hash' => hash('sha256', (string) $row->token)]);
-                        }
+        }
+        // Also runs when token_hash already exists but some rows still have no hash.
+        DB::table('newsletter_subscribers')
+            ->whereNotNull('token')
+            ->orderBy('id')
+            ->chunkById(200, function ($rows) {
+                foreach ($rows as $row) {
+                    $token = (string) $row->token;
+                    if ($token === '') {
+                        DB::table('newsletter_subscribers')->where('id', $row->id)->update(['token' => null]);
+
+                        continue;
                     }
-                });
+                    $hash = hash('sha256', $token);
+                    DB::table('newsletter_subscribers')->where('id', $row->id)->update([
+                        'token_hash' => $row->token_hash ?: $hash,
+                        'token' => null,
+                    ]);
+                }
+            });
+
+        // 2b) Newsletter double opt-in state and case-insensitive unique email.
+        if (! Schema::hasColumn('newsletter_subscribers', 'status')) {
+            Schema::table('newsletter_subscribers', function (Blueprint $table) {
+                $table->string('status', 20)->default('active')->index();
+                $table->string('confirmation_token_hash', 64)->nullable()->index();
+                $table->timestamp('confirmation_expires_at')->nullable();
+                $table->timestamp('confirmed_at')->nullable();
+                $table->timestamp('unsubscribed_at')->nullable();
+            });
+        }
+        // Detect case-insensitive duplicate emails before normalizing. Never merge silently.
+        $duplicateEmails = DB::table('newsletter_subscribers')
+            ->selectRaw('LOWER(email) as normalized_email, COUNT(*) as c')
+            ->groupByRaw('LOWER(email)')
+            ->havingRaw('COUNT(*) > 1')
+            ->pluck('normalized_email')->all();
+        if ($duplicateEmails !== []) {
+            throw new RuntimeException(
+                'Newsletter email normalization stopped: duplicate emails (case-insensitive): '.implode(', ', $duplicateEmails).'. Back up the database, merge or archive these subscribers manually while preserving consent history, then rerun the migration.'
+            );
+        }
+        DB::table('newsletter_subscribers')->update(['email' => DB::raw('LOWER(email)')]);
+        DB::table('newsletter_subscribers')->where('is_active', true)->whereNull('unsubscribed_at')->update(['status' => 'active']);
+        DB::table('newsletter_subscribers')->where('is_active', false)->update(['status' => 'unsubscribed', 'unsubscribed_at' => DB::raw('COALESCE(unsubscribed_at, CURRENT_TIMESTAMP)')]);
+        // Unique email index (SQLite/MySQL case-insensitive comparison after normalization).
+        $emailIndexes = collect(Schema::getIndexes('newsletter_subscribers'))->pluck('name')->all();
+        if (! in_array('newsletter_subscribers_email_unique', $emailIndexes, true)) {
+            Schema::table('newsletter_subscribers', function (Blueprint $table) {
+                $table->unique('email', 'newsletter_subscribers_email_unique');
+            });
         }
 
         // 3) Campaign suppressed counter (consent or subscription revoked before send).
@@ -85,6 +133,48 @@ return new class extends Migration
                 $table->unsignedInteger('suppressed_count')->default(0);
             });
         }
+
+        // 3b) Active cart identity key. Unique active_key blocks concurrent creation
+        // of two active carts for the same customer or guest session at DB level.
+        // Existing duplicate active carts are left untouched (only the oldest gets
+        // a key) so no cart data is lost.
+        if (! Schema::hasColumn('carts', 'active_key')) {
+            Schema::table('carts', function (Blueprint $table) {
+                $table->string('active_key', 100)->nullable();
+            });
+        }
+        if (Schema::hasTable('carts')) {
+            $seenKeys = [];
+            DB::table('carts')->where('status', 'active')->orderBy('id')
+                ->get(['id', 'user_id', 'session_key'])
+                ->each(function ($cart) use (&$seenKeys) {
+                    $key = $cart->user_id ? 'user:'.$cart->user_id : (filled($cart->session_key) ? 'guest:'.$cart->session_key : null);
+                    if (! $key || isset($seenKeys[$key])) {
+                        return;
+                    }
+                    $seenKeys[$key] = true;
+                    DB::table('carts')->where('id', $cart->id)->update(['active_key' => $key]);
+                });
+            $cartIndexes = collect(Schema::getIndexes('carts'))->pluck('name')->all();
+            if (! in_array('carts_active_key_unique', $cartIndexes, true)) {
+                Schema::table('carts', function (Blueprint $table) {
+                    $table->unique('active_key', 'carts_active_key_unique');
+                });
+            }
+        }
+
+        // 3c) OTP send state so a crash before the provider call does not lock the user
+        // out: only rows with dispatched_at set count for cooldown/cooldown blocking.
+        if (! Schema::hasColumn('otp_codes', 'send_status')) {
+            Schema::table('otp_codes', function (Blueprint $table) {
+                $table->string('send_status', 20)->nullable();
+                $table->timestamp('dispatched_at')->nullable()->index();
+            });
+        }
+        DB::table('otp_codes')->whereNull('dispatched_at')->update([
+            'dispatched_at' => DB::raw('COALESCE(created_at, CURRENT_TIMESTAMP)'),
+            'send_status' => DB::raw("'dispatched'"),
+        ]);
 
         // 4) Dedicated CSV export permission (upgrade path for existing installs).
         // Fresh installs get it from CoreSeeder.
@@ -145,6 +235,41 @@ return new class extends Migration
         if (Schema::hasTable('campaigns') && Schema::hasColumn('campaigns', 'suppressed_count')) {
             Schema::table('campaigns', function (Blueprint $table) {
                 $table->dropColumn('suppressed_count');
+            });
+        }
+        if (Schema::hasTable('carts') && Schema::hasColumn('carts', 'active_key')) {
+            $cartIndexes = collect(Schema::getIndexes('carts'))->pluck('name')->all();
+            if (in_array('carts_active_key_unique', $cartIndexes, true)) {
+                Schema::table('carts', function (Blueprint $table) {
+                    $table->dropUnique('carts_active_key_unique');
+                });
+            }
+            Schema::table('carts', function (Blueprint $table) {
+                $table->dropColumn('active_key');
+            });
+        }
+        if (Schema::hasTable('otp_codes') && Schema::hasColumn('otp_codes', 'dispatched_at')) {
+            $otpIndexes = collect(Schema::getIndexes('otp_codes'))->pluck('name')->all();
+            if (in_array('otp_codes_dispatched_at_index', $otpIndexes, true)) {
+                Schema::table('otp_codes', function (Blueprint $table) {
+                    $table->dropIndex('otp_codes_dispatched_at_index');
+                });
+            }
+            Schema::table('otp_codes', function (Blueprint $table) {
+                $table->dropColumn(['send_status', 'dispatched_at']);
+            });
+        }
+        if (Schema::hasTable('newsletter_subscribers') && Schema::hasColumn('newsletter_subscribers', 'status')) {
+            $nlIndexes = collect(Schema::getIndexes('newsletter_subscribers'))->pluck('name')->all();
+            foreach (['newsletter_subscribers_status_index', 'newsletter_subscribers_confirmation_token_hash_index'] as $index) {
+                if (in_array($index, $nlIndexes, true)) {
+                    Schema::table('newsletter_subscribers', function (Blueprint $table) use ($index) {
+                        $table->dropIndex($index);
+                    });
+                }
+            }
+            Schema::table('newsletter_subscribers', function (Blueprint $table) {
+                $table->dropColumn(['status', 'confirmation_token_hash', 'confirmation_expires_at', 'confirmed_at', 'unsubscribed_at']);
             });
         }
         if (Schema::hasTable('permissions')) {

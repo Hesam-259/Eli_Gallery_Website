@@ -174,10 +174,17 @@ class V104HardeningTest extends TestCase
 
     public function test_newsletter_tokens_are_stored_hashed_get_is_safe_and_post_is_idempotent(): void
     {
-        Livewire::test(NewsletterForm::class)->set('email', 'hashed@eli.test')->call('subscribe')->assertHasNoErrors();
+        Mail::fake();
+        Livewire::test(NewsletterForm::class)->set('email', 'Hashed@ELI.test')->call('subscribe')->assertHasNoErrors();
         $subscriber = NewsletterSubscriber::where('email', 'hashed@eli.test')->firstOrFail();
+        // Double opt-in: not active until the mailbox owner confirms, and no plaintext token is stored.
+        $this->assertFalse((bool) $subscriber->is_active);
+        $this->assertSame('pending', $subscriber->status);
         $this->assertNull($subscriber->getRawOriginal('token'));
-        $this->assertNotNull($subscriber->getRawOriginal('token_hash'));
+        $this->assertNull($subscriber->getRawOriginal('token_hash'));
+        $this->assertNotNull($subscriber->getRawOriginal('confirmation_token_hash'));
+        Mail::assertNothingSent(); // Mail::fake intercepts raw mail; delivery is covered in NewsletterDoubleOptinTest.
+        $subscriber->forceFill(['is_active' => true, 'status' => 'active', 'confirmed_at' => now(), 'confirmation_token_hash' => null])->save();
 
         // Campaign recipient token maps back to the subscriber and POST unsubscribes.
         $token = str_repeat('A1B2C3D4', 6);
@@ -191,6 +198,7 @@ class V104HardeningTest extends TestCase
         $this->assertTrue((bool) $subscriber->fresh()->is_active);
         $this->post(route('newsletter.unsubscribe.post', $token))->assertOk()->assertSee('لغو شد');
         $this->assertFalse((bool) $subscriber->fresh()->is_active);
+        $this->assertSame('unsubscribed', $subscriber->fresh()->status);
         // Repeating the POST is harmless.
         $this->post(route('newsletter.unsubscribe.post', $token))->assertOk()->assertSee('لغو شد');
     }
@@ -296,21 +304,18 @@ class V104HardeningTest extends TestCase
         CartItem::create(['cart_id' => $cart->id, 'product_id' => $product->id, 'variant_id' => null, 'variant_key' => '0', 'quantity' => 1]);
     }
 
-    public function test_cart_add_aggregates_variantless_lines_and_caps_total_quantity(): void
+    public function test_cart_rejects_products_without_any_variant_because_stock_is_uncontrollable(): void
     {
         $user = User::where('mobile', '09120000000')->firstOrFail();
         $this->actingAs($user);
         $product = $this->productWithoutVariant();
         $cart = app(CartService::class);
-        $cart->add($product->id, null, 4);
-        $cart->add($product->id, null, 3);
-        $items = CartItem::where('product_id', $product->id)->get();
-        $this->assertCount(1, $items);
-        $this->assertSame(7, (int) $items->first()->quantity);
-        $this->assertSame('0', (string) $items->first()->variant_key);
 
+        // Architecture A: every sellable product must have at least one variant.
+        $this->assertSame(0, $product->variants()->count());
         $this->expectException(ValidationException::class);
-        $cart->add($product->id, null, 4);
+        $cart->add($product->id, null, 1);
+        $this->assertSame(0, CartItem::where('product_id', $product->id)->count());
     }
 
     public function test_otp_ip_rate_limit_is_atomic_across_different_mobiles(): void
@@ -402,20 +407,21 @@ class V104HardeningTest extends TestCase
         $this->assertSame('pending', $pending->fresh()->status);
     }
 
-    public function test_loyalty_migration_preflight_stops_on_unexpected_custom_column(): void
+    public function test_loyalty_preflight_reports_unexpected_custom_column_and_published_migration_is_immutable(): void
     {
+        // The published v1.0.3 migration must stay byte-identical to main.
+        $base = trim((string) shell_exec('git show 01237e8c2ab3af35302e544c7dcb60ede163e384:database/migrations/2026_12_27_000500_remove_loyalty.php'));
+        $current = trim((string) file_get_contents(database_path('migrations/2026_12_27_000500_remove_loyalty.php')));
+        $this->assertSame($base, $current, 'Published v1.0.3 migration must not be modified');
+
         Schema::table('customer_profiles', function (Blueprint $table) {
             $table->string('custom_extension')->nullable();
         });
         try {
-            $migration = require database_path('migrations/2026_12_27_000500_remove_loyalty.php');
-            $method = new \ReflectionMethod($migration, 'preflightProfileSchema');
-            $method->setAccessible(true);
-            $this->expectException(\RuntimeException::class);
-            $this->expectExceptionMessage('custom_extension');
-            $method->invoke($migration);
+            Artisan::call('eli:loyalty-removal-preflight', ['--json' => true]);
+            $report = json_decode(trim(Artisan::output()), true);
+            $this->assertContains('custom_extension', $report['custom_schema']['columns']);
         } finally {
-            // Clean up only the test column (no production schema is touched).
             if (Schema::hasColumn('customer_profiles', 'custom_extension')) {
                 Schema::table('customer_profiles', function (Blueprint $table) {
                     $table->dropColumn('custom_extension');

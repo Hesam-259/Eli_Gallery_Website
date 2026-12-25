@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Jobs\ProcessCampaignRecipients;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
+use App\Services\CampaignQueueService;
 use Illuminate\Console\Command;
 
 /**
@@ -33,9 +34,23 @@ class EliCampaignRecoverCommand extends Command
                 'updated_at' => now(),
             ]);
 
-        $campaigns = Campaign::whereIn('status', ['queued', 'processing'])->orderBy('id')->get();
+        $campaigns = Campaign::whereIn('status', ['preparing', 'queued', 'processing'])->orderBy('id')->get();
         $dispatched = [];
+        $resumed = [];
+        /** @var CampaignQueueService $queue */
+        $queue = app(CampaignQueueService::class);
         foreach ($campaigns as $campaign) {
+            if ($campaign->status === 'preparing') {
+                // Crash happened while building recipients: rebuild idempotently
+                // (firstOrCreate) and queue the campaign once complete.
+                $result = $queue->resumePreparing($campaign);
+                if ($result['state'] === 'queued') {
+                    $resumed[] = $campaign->id;
+                    $dispatched[] = $campaign->id;
+                }
+
+                continue;
+            }
             if (! ProcessCampaignRecipients::hasQueuedJob($campaign->id)) {
                 ProcessCampaignRecipients::dispatch($campaign->id);
                 $dispatched[] = $campaign->id;
@@ -47,6 +62,7 @@ class EliCampaignRecoverCommand extends Command
         $report = [
             'expired_claims_marked_uncertain' => $expired,
             'campaigns_checked' => $campaigns->count(),
+            'campaigns_resumed' => $resumed,
             'jobs_dispatched' => $dispatched,
         ];
 

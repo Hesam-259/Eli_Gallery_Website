@@ -50,7 +50,11 @@ class MediaService
                 throw ValidationException::withMessages(['attachment' => 'فایل PDF معتبر نیست.']);
             }
             $path = 'support/'.Str::random(32).'.pdf';
-            Storage::disk('media')->put($path, (string) file_get_contents($file->getRealPath()));
+            $stored = Storage::disk('media')->put($path, (string) file_get_contents($file->getRealPath()));
+            if (! $stored) {
+                // Never return a path that was not actually written.
+                throw ValidationException::withMessages(['attachment' => 'ذخیره فایل ناموفق بود. دسترسی پوشه storage را بررسی کنید.']);
+            }
         } else {
             $this->assertImage($file);
             $path = $this->processImage($file, $mime, 'support');
@@ -92,8 +96,14 @@ class MediaService
         if (! $info || empty($info[0]) || empty($info[1])) {
             throw ValidationException::withMessages(['file' => 'فایل ارسال شده تصویر معتبر نیست.']);
         }
-        if ($info[0] > 8000 || $info[1] > 8000) {
-            throw ValidationException::withMessages(['file' => 'ابعاد تصویر بیش از حد بزرگ است.']);
+        // Limit total pixel count, not just each side: an 8000x8000 image needs
+        // roughly 190MB in GD and can exhaust shared-hosting memory during decode.
+        $maxSide = 6000;
+        $maxPixels = 25_000_000; // e.g. 5000x5000
+        $width = (int) $info[0];
+        $height = (int) $info[1];
+        if ($width > $maxSide || $height > $maxSide || ($width * $height) > $maxPixels) {
+            throw ValidationException::withMessages(['file' => 'ابعاد یا تعداد پیکسل‌های تصویر بیش از حد مجاز است.']);
         }
     }
 

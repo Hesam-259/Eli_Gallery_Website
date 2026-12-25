@@ -4,12 +4,13 @@
 
 - **Livewire/RBAC:** Persistent Middleware برای Admin/Permission، Authorization در تمام Componentهای مدیریتی، تفکیک View/Manage، محافظت از حساب‌های مدیر در بخش مشتریان، اثر فوری لغو مجوز.
 - **گزارش‌ها:** مجوز اختصاصی `reports.export`، Allowlist نوع خروجی، Streaming با `chunkById` و خنثی‌سازی CSV Injection.
-- **بازاریابی:** بررسی رضایت در لحظهٔ ارسال و وضعیت `suppressed`، پشتیبانی از Jobهای reserved، تفکیک خطای SMTP (Retry امن فقط قبل از پذیرش، `uncertain` برای خطای مبهم) و `MAIL_TIMEOUT`.
-- **خبرنامه:** GET فقط تأیید، POST برای لغو Idempotent، ذخیرهٔ توکن به‌صورت SHA-256، توکن جدا برای هر گیرنده و هدرهای List-Unsubscribe.
-- **سبد خرید:** `variant_key` غیرNULL + Unique Index، ادغام ردیف‌های تکراری، قفل ردیف سبد در تراکنش و رد اقلام تکراری در Checkout.
-- **OTP:** Rate Limit IP اتمیک مستقل، هدایت UI به مرحلهٔ کد در وضعیت uncertain و حفظ اعتبار کد.
-- **نظرات/مرجوعی/Migration:** قفل و تراکنش Aggregate امتیاز، Audit کامل مرجوعی‌ها، Preflight سفارشی‌سازی Migration حذف Loyalty.
-- **SMS:** هم‌راستایی FarazSmsSender با API رسمی ایران‌پیامک (`/ws/v1/sms/simple`).
+- **خبرنامه (Double Opt-in):** ثبت ایمیل فقط `pending` است و با توکن یک‌بارمصرف ۲۵۶ بیتی (Hash شده، ۲۴ ساعته) پس از تأیید مالک ایمیل فعال می‌شود؛ وضعیت‌های `pending/active/unsubscribed/expired`، جلوگیری از فعال‌شدن ایمیل لغوشده، Rate Limit IP/ایمیل، Honeypot، Normalize ایمیل + Unique Index، GET فقط فرم تأیید، POST تأیید/لغو Idempotent و پشتیبانی RFC 8058.
+- **بازاریابی:** ساخت گیرندگان Chunked (۵۰۰ تایی)، چرخهٔ Durable `preparing → queued` و Recovery کمپین‌های نیمه‌کاره بدون Job تکراری، بررسی رضایت در لحظهٔ ارسال و وضعیت `suppressed`، Fail-Closed برای SMS بدون `user_id`، تفکیک خطای SMTP (Retry امن فقط قبل از پذیرش، `uncertain` برای خطای مبهم) و `MAIL_TIMEOUT`.
+- **سبد خرید:** `variant_key` غیرNULL + Unique Index، توقف Migration در صورت ادغام بیش از ۱۰ قلم، `carts.active_key` + Unique Index، حذف مسیر Fail-Open قفل سبد، قفل/تراکنش در Apply/Remove کوپن و کارت هدیه، رد محصول بدون Variant در Cart/Checkout، قفل ترتیبی محصول/Variant در Checkout.
+- **پرداخت آزمایشی:** سفارش‌های Fake دیگر موجودی واقعی را رزرو نمی‌کنند.
+- **OTP:** ارسال OTP از مسیر اختصاصی Provider، وضعیت `dispatched_at` برای جلوگیری از قفل‌شدن پس از Crash پیش از ارسال، Rate Limit IP اتمیک مستقل، هدایت UI به مرحلهٔ کد در وضعیت uncertain و حفظ اعتبار کد.
+- **SMS:** FarazSMS OTP با `/ws/v1/sms/pattern` و کمپین با `/ws/v1/sms/simple`؛ Kavenegar OTP با `verify/lookup.json` و `KAVENEGAR_OTP_TEMPLATE`؛ حذف API Key از پیام‌های خطا.
+- **نظرات/مرجوعی/آپلود/Migration:** قفل و تراکنش Aggregate امتیاز، Audit کامل مرجوعی‌ها، محدودیت Pixel Count تصویر و بررسی موفقیت ذخیرهٔ PDF، بازگردانی Migration منتشرشدهٔ v1.0.3 به نسخهٔ `main` (Preflight از طریق دستور `eli:loyalty-removal-preflight`).
 - **انتشار:** Migration افزایشی `2026_12_28_000600_v104_production_hardening`، به‌روزرسانی SQL Installer، بستهٔ `dist/eli-gallery-v1.0.4.zip` و Checksum.
 
 ## نسخه ۱.۰.۳ (دسامبر ۲۰۲۶)

@@ -56,7 +56,7 @@ class ProcessCampaignRecipients implements ShouldQueue
     public function handle(SmsManager $sms): void
     {
         $campaign = Campaign::find($this->campaignId);
-        if (! $campaign || in_array($campaign->status, ['draft', 'sent', 'partial', 'failed', 'logged'], true)) {
+        if (! $campaign || in_array($campaign->status, ['draft', 'preparing', 'sent', 'partial', 'failed', 'logged'], true)) {
             return;
         }
         $worker = $this->workerId();
@@ -200,14 +200,17 @@ class ProcessCampaignRecipients implements ShouldQueue
             if (! $mobile) {
                 return 'شماره موبایل معتبر نیست.';
             }
-            if ($recipient->user_id) {
-                $user = User::with('profile')->find($recipient->user_id);
-                if (! $user || ! $user->is_active) {
-                    return 'حساب مشتری فعال نیست.';
-                }
-                if (! $user->profile || ! $user->profile->marketing_opt_in) {
-                    return 'رضایت بازاریابی پیش از ارسال لغو شده است.';
-                }
+            // Fail closed: an SMS recipient without a linked customer record
+            // has no provable marketing consent and must never be sent to.
+            if (! $recipient->user_id) {
+                return 'رضایت بازاریابی برای این گیرنده قابل اثبات نیست.';
+            }
+            $user = User::with('profile')->find($recipient->user_id);
+            if (! $user || ! $user->is_active) {
+                return 'حساب مشتری فعال نیست.';
+            }
+            if (! $user->profile || ! $user->profile->marketing_opt_in) {
+                return 'رضایت بازاریابی پیش از ارسال لغو شده است.';
             }
 
             return null;
@@ -218,8 +221,8 @@ class ProcessCampaignRecipients implements ShouldQueue
                 return 'ایمیل معتبر نیست.';
             }
             $subscriber = NewsletterSubscriber::whereRaw('LOWER(email) = ?', [mb_strtolower($recipient->email)])->first();
-            if (! $subscriber || ! $subscriber->is_active) {
-                return 'عضویت خبرنامه پیش از ارسال لغو شده است.';
+            if (! $subscriber || ! $subscriber->isConfirmed()) {
+                return 'عضویت خبرنامه پیش از ارسال لغو یا تاییدنشده است.';
             }
 
             return null;

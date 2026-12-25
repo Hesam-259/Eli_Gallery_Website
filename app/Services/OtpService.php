@@ -86,9 +86,13 @@ class OtpService
 
         $code = $this->generateCode();
         $record = DB::transaction(function () use ($normalized, $purpose, $ip, $cfg, $code) {
+            // Only a row whose dispatch actually started blocks the resend cooldown.
+            // A row created just before a crash (dispatched_at = null) is ignored
+            // and cleaned up, so an unstarted send never locks the customer out.
             $last = OtpCode::where('mobile', $normalized)->where('purpose', $purpose)
+                ->whereNotNull('dispatched_at')
                 ->latest('id')->lockForUpdate()->first();
-            if ($last && $last->created_at && $last->created_at->diffInSeconds(now(), true) < (int) $cfg['resend_cooldown']) {
+            if ($last && $last->dispatched_at && $last->dispatched_at->diffInSeconds(now(), true) < (int) $cfg['resend_cooldown']) {
                 return null;
             }
 
@@ -102,21 +106,31 @@ class OtpService
                 'ip' => $ip,
                 'expires_at' => now()->addSeconds((int) $cfg['ttl_seconds']),
                 'created_at' => now(),
+                'send_status' => 'created',
+                'dispatched_at' => null,
             ]);
         });
 
         if (! $record) {
-            $last = OtpCode::where('mobile', $normalized)->where('purpose', $purpose)->latest('id')->first();
-            $wait = $last?->created_at ? max(1, (int) $cfg['resend_cooldown'] - (int) $last->created_at->diffInSeconds(now(), true)) : 1;
+            $last = OtpCode::where('mobile', $normalized)->where('purpose', $purpose)
+                ->whereNotNull('dispatched_at')->latest('id')->first();
+            $wait = $last?->dispatched_at ? max(1, (int) $cfg['resend_cooldown'] - (int) $last->dispatched_at->diffInSeconds(now(), true)) : 1;
 
             return ['ok' => false, 'message' => 'لطفا '.$wait.' ثانیه دیگر دوباره تلاش کنید.', 'expires_at' => null];
         }
 
         RateLimiter::hit($mobileKey, 3600);
 
+        // Mark the dispatch as started right before calling the provider. This is
+        // the crash boundary: anything before this point is safe to retry.
+        $record->forceFill(['dispatched_at' => now(), 'send_status' => 'sending'])->save();
+
         $message = 'کد ورود شما به الی گالری: '.$code.' (معتبر برای '.ceil($cfg['ttl_seconds'] / 60).' دقیقه)';
         try {
-            $result = $this->sms->driver()->send($normalized, $message);
+            $driver = $this->sms->driver();
+            $result = $driver instanceof Sms\OtpSmsSender
+                ? $driver->sendOtp($normalized, $code)
+                : $driver->send($normalized, $message);
         } catch (\Throwable) {
             $result = Sms\SmsResult::uncertain('SMS transport exception');
         }
@@ -125,6 +139,8 @@ class OtpService
             // The provider may have accepted the message. Keep the OTP valid and
             // move the user to the code-entry step instead of generating a new
             // code or retrying automatically.
+            $record->forceFill(['send_status' => 'uncertain'])->save();
+
             return [
                 'ok' => true,
                 'uncertain' => true,
@@ -133,10 +149,12 @@ class OtpService
             ];
         }
         if (! $result->isAccepted()) {
-            $record->update(['used_at' => now()]);
+            $record->forceFill(['used_at' => now(), 'send_status' => 'rejected'])->save();
 
             return ['ok' => false, 'message' => 'ارسال پیامک در حال حاضر ممکن نیست. لطفا بعدا تلاش کنید.', 'expires_at' => null];
         }
+
+        $record->forceFill(['send_status' => 'accepted'])->save();
 
         return [
             'ok' => true,

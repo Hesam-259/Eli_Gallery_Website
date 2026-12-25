@@ -129,7 +129,11 @@ class SandboxIsolationTest extends TestCase
         app(PaymentService::class)->simulate($attempt, 'success');
 
         // Simulate a real paid, delivered order whose committed stock left the shelf.
-        $reservation = StockReservation::where('order_id', $order->id)->firstOrFail();
+        // Test orders no longer reserve real stock, so create the committed reservation directly.
+        $reservation = StockReservation::create([
+            'order_id' => $order->id, 'variant_id' => $variant->id, 'quantity' => 1,
+            'committed_at' => now(), 'expires_at' => now(),
+        ]);
         $qty = (int) $reservation->quantity;
         $stockAfterCommit = $variant->fresh()->stock_quantity - $qty;
         $variant->update(['stock_quantity' => $stockAfterCommit, 'reserved_quantity' => 0]);

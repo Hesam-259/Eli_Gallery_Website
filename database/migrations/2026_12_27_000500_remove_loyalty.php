@@ -30,46 +30,8 @@ return new class extends Migration
         'loyalty_points_earned',
     ];
 
-    /**
-     * Read-only structural preflight for the SQLite table rebuild. A custom
-     * column, index or trigger would be silently lost by the rebuild, so the
-     * migration stops instead of destroying unknown schema objects.
-     */
-    private function preflightProfileSchema(): void
-    {
-        if (! Schema::hasTable('customer_profiles')) {
-            return;
-        }
-
-        $expected = ['id', 'user_id', 'first_name', 'last_name', 'national_code', 'birth_date', 'gender', 'preferences', 'marketing_opt_in', 'created_at', 'updated_at', 'referral_code', 'referred_by'];
-        $extraColumns = array_values(array_diff(Schema::getColumnListing('customer_profiles'), $expected));
-        if ($extraColumns !== []) {
-            throw new RuntimeException('Loyalty removal stopped: customer_profiles has unexpected custom columns ('.implode(', ', $extraColumns).'). Back up the database and review these columns before upgrading.');
-        }
-
-        if (DB::connection()->getDriverName() !== 'sqlite') {
-            return;
-        }
-
-        $triggers = DB::select("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'customer_profiles'");
-        if ($triggers !== []) {
-            throw new RuntimeException('Loyalty removal stopped: customer_profiles has custom SQLite triggers ('.implode(', ', array_map(fn ($t) => $t->name, $triggers)).') that would be lost in the table rebuild. Back up and migrate the triggers manually.');
-        }
-
-        $allowedIndexes = ['customer_profiles_user_id_unique', 'customer_profiles_referral_code_unique', 'primary'];
-        foreach (Schema::getIndexes('customer_profiles') as $index) {
-            $name = (string) ($index['name'] ?? '');
-            $origin = $index['origin'] ?? null;
-            if ($name !== '' && ! in_array($name, $allowedIndexes, true) && $origin !== 'u' && $origin !== 'pk') {
-                throw new RuntimeException('Loyalty removal stopped: customer_profiles has a custom index ('.$name.') that would be lost in the SQLite table rebuild. Back up and review it before upgrading.');
-            }
-        }
-    }
-
     public function up(): void
     {
-        $this->preflightProfileSchema();
-
         // Drop child tables before parents so MySQL foreign keys stay valid.
         Schema::disableForeignKeyConstraints();
         try {
